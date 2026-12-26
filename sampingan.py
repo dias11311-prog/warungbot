@@ -150,10 +150,11 @@ class Gosok(Lomba):
         self.berkas = os.path.join(mesin.folder, "gosok.json")
         try:
             with open(self.berkas) as f:
-                self.kali = min(6, max(2, int(json.load(f))))
+                self.kali = min(9, max(6, int(json.load(f))))
         except (OSError, ValueError, TypeError):
-            self.kali = 3
-        self.akhir = (0, 0.0)
+            self.kali = 6
+        self.akhir, self.kapan = [], 0.0    # noda yang barusan digosok, dan kapan selesainya
+        self.diam = None                    # sejak kapan sajadahnya diam tanpa noda terlihat
 
     def kenal(self, a):
         # "BERSIH-BERSIH MASJID" juga awalan judul minigame Wipol.
@@ -171,7 +172,7 @@ class Gosok(Lomba):
         rona = r / (r.sum(2, keepdims=True) + 1)
         dasar = np.median(rona.reshape(-1, 3), 0)
         beda = np.abs(rona - dasar).sum(2)
-        coklat = (r[..., 0] > r[..., 1] + 6) & (r[..., 1] > r[..., 2] + 4) & (r[..., 1] > r[..., 0] * 0.5)
+        coklat = (r[..., 0] > r[..., 1] + 2) & (r[..., 1] > r[..., 2] + 4) & (r[..., 1] > r[..., 0] * 0.5)
         m = coklat & (beda > 0.09) & (r.max(2) < 135)
         # Buang garis tipis: yang dihitung hanya bidang penuh.
         p = np.pad(m, 2).astype(np.int32).cumsum(0).cumsum(1)
@@ -194,25 +195,36 @@ class Gosok(Lomba):
         if self.cukup(a):
             return
         n = self.noda(a)
-        if not n:
+        kini = m.jam.time()
+        if n is None:
+            self.akhir, self.diam = [], None        # sajadah berganti
             m.jam.sleep(0.03)
             return
-        # Banyaknya gosokan menyesuaikan: masih ada sisa = tambah.
-        kini = m.jam.time()
-        if kini - self.akhir[1] < 1.2 and self.akhir[0]:
-            if len(n) >= self.akhir[0] and self.kali < 6:
-                self.kali += 1
-                with open(self.berkas, "w") as f:
-                    json.dump(self.kali, f)
+        if not n:
+            # Sajadah bersih langsung diganti. Kalau diam saja, ada sisa yang tidak terlihat.
+            self.diam = self.diam or kini
+            if not self.akhir or kini - self.diam < 0.7:
+                m.jam.sleep(0.03)
+                return
+            n = self.akhir
+        self.diam = None
+        # Yang barusan digosok tapi belum hilang tinggal sedikit lagi. Kembali ke situ jauh lebih
+        # lama daripada satu gosokan, jadi sajadah berikutnya digosok lebih banyak.
+        sisa = [any(abs(x - u) + abs(y - v) < 70 for u, v in self.akhir) for x, y in n] \
+            if kini - self.kapan < 3 else [False] * len(n)
+        if any(sisa) and self.kali < 9:
+            self.kali += 1
+            with open(self.berkas, "w") as f:
+                json.dump(self.kali, f)
         garis = []
-        for x, y in n[:6]:
-            for i in range(self.kali):
+        for (x, y), lagi in zip(n[:6], sisa):
+            for i in range(4 if lagi else self.kali):
                 d = 62 if i % 2 == 0 else -62
                 dy = (-18, 18, 0)[i % 3]
                 garis.append((x - d, y + dy, x + d, y - dy, 90))
         garis.append((*garis[-1][2:4], *self.PARKIR, 40))   # sikat jangan menutupi noda
         m.hp.seret_banyak(garis)
-        self.akhir = (len(n), m.jam.time())
+        self.akhir, self.kapan = n, m.jam.time()
 
 
 class Pel(Lomba):

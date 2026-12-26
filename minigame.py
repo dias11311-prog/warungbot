@@ -258,17 +258,19 @@ class Bungkus:
 
 class Adu:
     nama = "adu"
-    KOLOM = (315, 482, 1510, 1678)
-    BARIS = (317, 443, 569, 696, 822)
+    KOLOM = (328, 523, 1467, 1664)
+    BARIS = (324, 456, 589, 721, 853)       # tulisan nama di rak
 
     def __init__(self, mesin):
         self.m = mesin
         self.peta = {}
 
     def kenal(self, a):
-        w = lambda x, y: a[round(y * 1.2), round(x * 1.2)].astype(int)
-        return bool(np.abs(w(745, 457) - (250, 146, 60)).sum() < 60 and np.abs(w(300, 201) - (255, 95, 100)).sum() < 90
-                    and np.abs(w(1480, 201) - (27, 185, 252)).sum() < 90)
+        # Tenda merah di kiri, tenda biru di kanan, dan tombol jeda biru di pojok.
+        w = lambda x, y, c: np.abs(a[y - 3:y + 4, x - 3:x + 4].astype(int).mean((0, 1)) - c).sum() < 75
+        merah, putih, biru = (254, 107, 118), (230, 238, 242), (81, 193, 255)
+        return bool(w(285, 210, merah) and w(350, 225, putih) and w(414, 210, merah) and
+                    w(1656, 210, biru) and w(1718, 225, putih) and w(2085, 93, biru))
 
     def latihan(self, a):
         return int(kuning(potong(a, 840, 187, 1160, 204)).sum()) > 900
@@ -276,12 +278,12 @@ class Adu:
     def pesanan(self, a):
         """[{gambar, ikon, jumlah}]"""
         hasil = []
-        for y in (524, 569, 614, 659):
-            if potong(a, 890, y - 3, 940, y + 3).min() < 225:
+        for y in (531, 576, 621, 666, 711):
+            if potong(a, 690, y - 3, 699, y + 3).min() < 210:
                 break
-            s = self.m.bawaan.angka(gelap(potong(a, 935, y - 18, 1002, y + 18)))
+            s = self.m.bawaan.angka(gelap(potong(a, 903, y - 18, 972, y + 18)))
             ada, _, minta = s.partition("/")
-            hasil.append({"y": y, "nama": kotak(gelap(potong(a, 746, y - 18, 928, y + 18))),
+            hasil.append({"y": y, "nama": kotak(gelap(potong(a, 746, y - 18, 899, y + 18))),
                           "ikon": potong(a, 702, y - 21, 740, y + 21),
                           "jumlah": (int(ada), int(minta)) if ada.isdigit() and minta.isdigit() else None})
         return hasil
@@ -298,19 +300,19 @@ class Adu:
 
     def cari(self, a, baris):
         """Titik ketuk barang: gabungan kecocokan tulisan dan gambar."""
-        n, k = baris["nama"], self._ikon(baris["ikon"], np.array((254, 250, 242)))
+        n, k = baris["nama"], self._ikon(baris["ikon"], np.array((231, 235, 250)))
         if n is None:
             return None
         nilai = []
         for y in self.BARIS:
             for x in self.KOLOM:
-                l = kotak(potong(a, x - 72, y - 9, x + 72, y + 10).min(2) > 175)
+                l = kotak(potong(a, x - 85, y - 11, x + 85, y + 13).min(2) > 175)
                 if l is None:
                     continue
                 w = max(6, round(24 * n.shape[1] / n.shape[0]))
                 beda = abs(np.log(n.shape[1] * l.shape[0] / n.shape[0] / l.shape[1]))
                 s = max(0, mirip(ubah_ukuran(n, 24, w), ubah_ukuran(l, 24, w))) - beda
-                g = self._ikon(potong(a, x - 45, y - 77, x + 45, y - 11), a[round((y - 60) * 1.2), round((x - 62) * 1.2)].astype(np.int16))
+                g = self._ikon(potong(a, x - 78, y - 90, x - 6, y - 15), a[round((y - 24) * 1.2), round((x + 30) * 1.2)].astype(np.int16))
                 i = mirip(k[0], g[0]) - abs(np.log(k[1] / g[1])) if k and g else 0
                 nilai.append((s + i, x, y))
         nilai.sort(reverse=True)
