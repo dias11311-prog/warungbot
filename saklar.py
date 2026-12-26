@@ -8,20 +8,20 @@ import threading
 FITUR = [
     ("Warung", [
         ("melayani", "Melayani pembeli", "Ketuk barang sesuai kertas pesanan"),
-        ("buka_warung", "Buka warung sendiri", "Tekan Buka Warung sebelum jam tutup"),
+        ("buka_warung", "Buka warung sendiri", "Batas jamnya di tab Angka"),
         ("restock", "Restock lewat HP", "Belanja kalau ada stok merah"),
         ("utang", "Kasih utang", "Mati: kamu yang pilih di popupnya"),
-        ("utang_dana", "Utang lewat DANA", "Cicil 0% didahulukan daripada buku utang"),
+        ("utang_dana", "Utang lewat DANA", "Cicil 0% dulu, baru buku utang"),
         ("tagih_penuh", "Tagih utang penuh", "Mati: kamu yang pilih di popupnya"),
         ("lawan_preman", "Lawan preman", "Terima tantangan dan mainkan"),
         ("minigame", "Terima ajakan main", "Tekan Main! kalau pembeli mengajak"),
     ]),
     ("Luar warung", [
         ("sapa_warga", "Sapa warga", "Satu kali per orang per hari"),
-        ("mancing", "Mancing", "Lempar, tarik, angkat. Lanjut tetap kamu yang tekan"),
-        ("sampingan", "Kerja sampingan", "Mati: semua di daftar kerja sampingan ikut mati"),
+        ("mancing", "Mancing", "Tombol Lanjut tetap kamu"),
+        ("sampingan", "Kerja sampingan", "Mati: daftarnya di tab Main ikut mati"),
         ("upah_otomatis", "Terima upah biasa sendiri", "Mati: kamu bisa pilih 2x lewat iklan"),
-        ("iklan_tutup", "Tutup iklan", "Lewati dan tekan X setelah iklan selesai"),
+        ("iklan_tutup", "Tutup iklan", "Tekan X setelah iklan selesai"),
     ]),
 ]
 KERJA = [("nasi kotak", "Nasi kotak"), ("sembako", "Bagi sembako"), ("rengginang", "Bikin rengginang"),
@@ -39,7 +39,7 @@ ANGKA = [
     ("energi_min", "Ngopi atau makan di energi", "%, 0 = mati", 0, 90),
     ("energi_min_kerja", "Tolak kerja di bawah energi", "%", 0, 90),
     ("mancing_energi_min", "Berhenti mancing di energi", "%", 0, 90),
-    ("jam_tutup", "Jangan buka warung lewat jam", "", None, None),
+    ("jam_tutup", "Terakhir buka warung", "jam game", None, None),
 ]
 BOLEH = {k for _, isi in FITUR for k, _, _ in isi}
 GAME = dict(KERJA + WARUNG)

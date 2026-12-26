@@ -98,7 +98,7 @@ Paling gampang lewat panel. Untuk yang tidak ada di panel, buat `~/.warungbot/co
 | `sampingan_kelipatan` | Berhenti di sekian kali target (2 = bonus penuh) |
 | `upah_otomatis` | `true` supaya bot langsung menerima upah biasa |
 | `energi_min` | Ngopi/makan di energi segini. `0` = mati |
-| `jam_tutup` | Lewat jam ini tombol Buka Warung tidak ditekan (18.30) |
+| `jam_tutup` | Lewat jam ini (jam di dalam game) tombol Buka Warung tidak ditekan lagi sampai besok (18.30) |
 | `energi_min_kerja` | Tawaran kerja ditolak di bawah energi segini (20) |
 | `sapa_warga` | `false` untuk tidak menyapa warga |
 | `buka_warung` | `false` untuk tidak membuka warung sendiri |
