@@ -4,7 +4,7 @@ Melayani pembeli otomatis di Warung Life Simulator. Untuk Android root + Termux,
 
 ## Pasang
 
-    curl -fsSL https://raw.githubusercontent.com/dias11311-prog/uangku/claude/eloquent-ptolemy-1qi6on/warungbot/pasang.sh | bash
+    curl -fsSL https://raw.githubusercontent.com/dias11311-prog/warungbot/main/pasang.sh | bash
 
 Di game: Pengaturan, pilih cara melayani **Klik** (bukan Seret).
 
