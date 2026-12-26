@@ -298,7 +298,9 @@ class Mesin:
                 for i in siap:
                     if kurang[i]:
                         kurang[i] -= 1
-                        antre.append(slot[i])
+                        # Ketukan sebelumnya tidak masuk: geser sedikit, masih di gambar barang yang sama.
+                        dx, dy = ((0, 0), (-22, 18), (20, -14))[gagal[i] % 3]
+                        antre.append((slot[i][0] + dx, slot[i][1] + dy))
             pertama = pertama or self.jam.time()
             sebelum = list(ada)
             for n in range(0, len(antre), 6):

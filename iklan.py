@@ -54,6 +54,30 @@ def cari_skip(a):
     return [t for t in _cari(a, *_SKIP) if di_tempat(*t)]
 
 
+def x_kartu(a):
+    """Titik X abu-abu di kartu penutup "Instal" (Google), atau None.
+
+    X gelap biasanya palsu, jadi seluruh kartunya harus cocok: separuh atas abu muda, separuh bawah
+    putih, dan X-nya tepat di pojok kanan.
+    """
+    if a.shape[:2] != (1080, 2400):
+        return None
+    polos = lambda r, w: (np.abs(r.astype(np.int16) - w).max(-1) < 6).mean() > 0.97
+    if not (polos(a[20:520:6, 2300:2396:6], 244) and polos(a[560:1060:6, 2300:2396:6], 255) and
+            polos(a[8:44:4, 1200:2300:6], 244)):
+        return None
+    g = a[50:118, 2200:2272].astype(np.int16)
+    gelap = (g.max(2) < 170) & (g.max(2) - g.min(2) < 14)
+    y, x = np.nonzero(gelap)
+    if len(x) < 80 or not (28 <= np.ptp(x) <= 48 and abs(np.ptp(x) - np.ptp(y)) <= 4):
+        return None
+    cx, cy = (x.min() + x.max()) / 2, (y.min() + y.max()) / 2
+    garis = np.minimum(abs(x - cx - y + cy), abs(x - cx + y - cy)) < 7     # semuanya di dua garis miring
+    if garis.mean() < 0.97 or not gelap[round(cy) - 2:round(cy) + 3, round(cx) - 2:round(cx) + 3].all():
+        return None
+    return round(cx) + 2200, round(cy) + 50
+
+
 def _cari(a, isi, luar):
     """Tengah semua tanda putih di pojok kiri dan kanan atas: titik `isi` terang, titik `luar` redup."""
     hasil = []
@@ -160,6 +184,14 @@ class Iklan:
             self.di_toko, self.acuan = False, kini
         a = m.hp.layar()
         garis = garis_biru(a)
+        if garis is None and not (depan and KELAS_IKLAN.search(depan[1])) and \
+                a.shape[:2] == (1080, 2400) and m.pembaca.pesanan(a) is not None:
+            # Kertas pesanan kelihatan: iklannya sudah ditutup pemain. Jangan diam menunggu X.
+            if jenis == "iklan":
+                self.utama = depan[1]
+            m.catat("iklan selesai, warung kelihatan lagi")
+            self._tutup()
+            return False
         if jenis is None and garis is None and kini - self.akhir > 40:
             self._tutup()                   # tidak ada tanda iklan lagi
             return False
@@ -215,6 +247,9 @@ class Iklan:
         if self._lewati(a, berjalan):
             return
         tanda = cari_x(a)
+        kartu = x_kartu(a)
+        if kartu:
+            tanda = [kartu]
         self.sejak = {k: w for k, w in self.sejak.items()
                       if any(abs(k[0] - x) < 12 and abs(k[1] - y) < 12 for x, y in tanda)}
         m.status = "iklan jalan" if berjalan else "iklan: menunggu X asli"
@@ -226,7 +261,7 @@ class Iklan:
             if berjalan:
                 self.sejak[k] = 0.0         # ada selagi waktu masih jalan: gambar iklan
                 continue
-            pasti = di_tempat(x, y)
+            pasti = di_tempat(x, y) or (x, y) == kartu
             # Di tempat lain X harus muncul belakangan, bukan bareng gambar penutup iklan.
             if not pasti and (self.sejak[k] - self.acuan < 3 or kini - self.sejak[k] < 1):
                 continue
