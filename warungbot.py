@@ -12,10 +12,8 @@ import subprocess
 import shutil
 import threading
 import time
-import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import numpy as np
 
 from baca import Pembaca
 from hp import HP, HPError, png
@@ -38,16 +36,7 @@ def muat_setelan():
     return cfg
 
 
-def baca_png(data):
-    """Hanya untuk PNG buatan hp.png() (tanpa filter)."""
-    l, t = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
-    p = data.index(b"IDAT")
-    isi = zlib.decompress(data[p + 4:p + 4 + int.from_bytes(data[p - 4:p], "big")])
-    return np.frombuffer(isi, np.uint8).reshape(t, l * 3 + 1)[:, 1:].reshape(t, l, 3)
-
-
 def buat_panel(mesin, port):
-    tangkapan = os.path.join(FOLDER, "tangkapan")
     berkas = {}
     for jalur, nama, tipe in (("/", "panel.html", "text/html; charset=utf-8"), ("/ikon.png", "ikon.png", "image/png"),
                               ("/manifest.webmanifest", "panel.webmanifest", "application/manifest+json"),
@@ -56,12 +45,7 @@ def buat_panel(mesin, port):
             berkas[jalur] = f.read(), tipe
 
     def layar(nama):
-        if nama == "terakhir":
-            return mesin.terakhir
-        if not re.fullmatch(r"[\w-]+\.png", nama):
-            return None
-        with open(os.path.join(tangkapan, nama), "rb") as f:
-            return baca_png(f.read())
+        return mesin.terakhir if nama == "terakhir" else None
 
     class Panel(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -95,8 +79,7 @@ def buat_panel(mesin, port):
                 return self.kirim({
                     "jalan": mesin.jalan, "status": mesin.status, "selesai": mesin.selesai,
                     "gagal": mesin.gagal, "log": mesin.log[-60:], "ada_layar": mesin.terakhir is not None,
-                    "tombol": [t["nama"] for t in mesin.tombol], "setelan": saklar.keadaan(mesin.cfg),
-                    "tangkapan": sorted(os.listdir(tangkapan), reverse=True)})
+                    "tombol": [t["nama"] for t in mesin.tombol], "setelan": saklar.keadaan(mesin.cfg)})
             if self.path.startswith("/layar/"):
                 try:
                     a = layar(self.path[7:].split("?")[0])
@@ -258,8 +241,9 @@ def main():
         sys.exit("WarungBot sudah jalan di Termux. Matikan dulu yang di sana." if APK else
                  "WarungBot sepertinya sudah jalan di sesi Termux lain.")
     threading.Thread(target=panel.serve_forever, daemon=True).start()
+    threading.Thread(target=mesin._buang_tangkapan, daemon=True).start()
     volume = hp.dengar_volume(mesin.ganti_jalan)
-    mesin.catat("VERSI 23: batas stok bisa diatur, tombol STOK selalu ketemu, pesanan arisan")
+    mesin.catat("VERSI 24: tidak menyimpan foto layar lagi, saklar adu warung peringkat")
     mesin.catat(f"WarungBot jalan. Panel: http://127.0.0.1:{cfg['port']}", True)
     if volume:
         mesin.catat(f"Volume {cfg['tombol_jeda'].title()} 2x cepat = jeda / lanjut")

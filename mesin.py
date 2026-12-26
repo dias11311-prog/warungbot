@@ -2,7 +2,7 @@
 import base64
 import json
 import os
-import threading
+import re
 import time
 
 import numpy as np
@@ -11,7 +11,7 @@ from angkut import Angkut
 from baca import LEBAR, TINGGI
 from belanja import Belanja, StokKurang
 from harian import Harian
-from hp import HPError, png
+from hp import HPError
 from iklan import Iklan
 from layar import Bawaan
 from mancing import Mancing
@@ -24,7 +24,7 @@ from sampingan import (Antar, Cuci, Energi, Gosok, Jalan, Kebun, Lomba, Noda, Ob
 from tampilan import Jari, Tampilan
 
 UKURAN_TOMBOL = 36     # setengah sisi potongan gambar tombol yang diajarkan
-MAKS_TANGKAPAN = 40
+FOTO_LAMA = r"[0-9]{4}-[0-9]{6}-[a-z-]+\.png"    # misalnya 0204-173905-layar-asing.png
 
 
 class Mesin:
@@ -35,12 +35,11 @@ class Mesin:
         self.log = []
         self.terakhir = None                # frame game terakhir, untuk panel "ajari tombol"
         self.selesai = self.gagal = 0
-        self._tangkap_kecil = []
         self._asing_sejak = None
         self._riwayat_tombol = {}
         self._mati = set()
         self._pesan_error = None
-        os.makedirs(os.path.join(folder, "tangkapan"), exist_ok=True)
+        os.makedirs(folder, exist_ok=True)
         self.tombol = self._muat_tombol()
         self.bawaan = Bawaan(pembaca)
         self.tampilan = Tampilan(self.bawaan)
@@ -75,26 +74,15 @@ class Mesin:
         self.jalan = not self.jalan
         self.catat("LANJUT" if self.jalan else "JEDA", penting=True)
 
-    def tangkap(self, layar, alasan, paksa=False):
-        """Simpan layar yang belum dikenal, tanpa duplikat, untuk memperbarui bot."""
-        if self._asli and layar is self._asli[0]:
-            layar = self._asli[1]
-        kecil = layar[20::60, 20::60].astype(np.int16)
-        if not paksa and any(np.abs(kecil - k).mean() < 14 for k in self._tangkap_kecil) or \
-                len(self._tangkap_kecil) >= MAKS_TANGKAPAN:
-            return
-        self._tangkap_kecil.append(kecil)
-        nama = time.strftime("%m%d-%H%M%S-") + alasan + ".png"
-        # Menyimpan gambar bisa makan beberapa detik di HP, jangan sampai pembeli menunggu.
-        threading.Thread(target=self._simpan_tangkapan, args=(nama, layar), daemon=True).start()
-        self.catat("layar disimpan: " + nama)
-
-    def _simpan_tangkapan(self, nama, layar):
+    def _buang_tangkapan(self):
+        """Versi lama menyimpan foto layar tak dikenal: hapus yang tersisa, hanya yang bernama buatan bot."""
+        lama = os.path.join(self.folder, "tangkapan")
         try:
-            data = png(layar)
-            with open(os.path.join(self.folder, "tangkapan", nama), "wb") as f:
-                f.write(data)
-            self.hp.simpan_publik(nama, data)
+            for n in os.listdir(lama) if os.path.isdir(lama) else []:
+                if re.fullmatch(FOTO_LAMA, n):
+                    os.remove(os.path.join(lama, n))
+            self.hp.buang_foto(FOTO_LAMA)
+            os.rmdir(lama)
         except (OSError, HPError):
             pass
 
@@ -248,7 +236,6 @@ class Mesin:
                 break
         else:
             self.status = "pesanan belum terbaca jelas"
-            self.tangkap(layar, "pesanan-tak-terbaca")
             return
 
         tanda = self._tanda(pesanan)
@@ -265,12 +252,11 @@ class Mesin:
         gagal, tunda, sudah_lapor = [0] * len(ada), [0.0] * len(ada), set()
         pertama = None
 
-        def macet(i, pesan, alasan):
+        def macet(i, pesan):
             tunda[i] = self.jam.time() + self.cfg["jeda_coba_lagi_macet"]
             if i not in sudah_lapor:
                 sudah_lapor.add(i)
                 self.catat(pesan, True)
-                self.tangkap(self.terakhir, alasan)
 
         while self.jalan and any(a < m for a, m in zip(ada, minta)):
             kini = self.jam.time()
@@ -281,7 +267,7 @@ class Mesin:
                     break
                 slot[i] = self._slot(p[i], a)
                 if slot[i] is None:
-                    macet(i, f"{nama[i]} tidak ketemu di rak", "barang-tak-ketemu")
+                    macet(i, f"{nama[i]} tidak ketemu di rak")
             siap = [i for i in siap if slot[i] is not None]
             if not siap:
                 self.jam.sleep(0.3)
@@ -330,7 +316,7 @@ class Mesin:
                 gagal[i] = 0 if ada[i] > sebelum[i] else gagal[i] + 1
                 if gagal[i] >= self.cfg["maks_ulang"]:
                     gagal[i] = 0
-                    macet(i, f"{nama[i]} tidak mau masuk, kemungkinan stok habis", "barang-macet")
+                    macet(i, f"{nama[i]} tidak mau masuk, kemungkinan stok habis")
             if any(ada[i] > sebelum[i] for i in siap):
                 # Ada yang masuk dan ada yang hilang = terlalu cepat untuk HP ini.
                 if hilang:
@@ -387,8 +373,6 @@ class Mesin:
             if t and self.hp.game_di_depan():
                 self._tekan_tombol(t)
                 return
-            if self.jam.time() - mulai > 1.5:
-                self.tangkap(a, "setelah-lengkap")
         self.catat("pesanan sudah lengkap tapi game menunggu sesuatu, cek HP", True)
 
     def _catat_konteks(self, modul):
@@ -404,6 +388,8 @@ class Mesin:
         n = modul.nama
         if n == "nasi kotak" and self.bawaan.ada_judul(a, "sembako"):
             n = "sembako"
+        if n == "adu" and not modul.latihan(a):
+            return not self.cfg["adu_peringkat"]
         if n == "lawan preman":
             return not self.cfg["lawan_preman"]
         return n in self.cfg["game_mati"] or (isinstance(modul, Lomba) and n != "tebak" and not self.cfg["sampingan"])
@@ -486,8 +472,6 @@ class Mesin:
             if self._asing_sejak is None:
                 self._asing_sejak = [kini, False]
             lama = kini - self._asing_sejak[0]
-            if lama > 1.5 and self.hp.game_di_depan():
-                self.tangkap(a, "layar-asing")
             if lama > 12 and not self._asing_sejak[1]:
                 self._asing_sejak[1] = True
                 self.catat("ada layar yang belum dikenal bot, cek HP", True)

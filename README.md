@@ -53,7 +53,7 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
 - Pembeli datang soal utang: selalu **Tagih penuh**.
 - Preman minta uang keamanan: selalu **Saya akan lawan!**, lalu bot yang menangkis dan memukul. Menang memakan banyak energi.
 - Minigame tip: Hitung Kembalian Kilat, Bungkus Rapi, dan Tebak Pesanan Langganan.
-- Adu Warung mode LATIHAN. Mode peringkat mati, nyalakan lewat `adu_peringkat`.
+- Adu Warung mode LATIHAN. Mode peringkat bawaannya mati, saklarnya di tab Main.
 - Popup "Stok belum cukup": bot belanja lewat HP, lalu menunggu kurir.
 - Kerja sampingan: nasi kotak, bikin rengginang, bagi sembako, gosok sajadah, pel Wipol, cuci piring, telusuri noda, packing pesanan, antar pesanan, angkut material, laundry Mba Giska, panen padi, dan kebun buah.
   Panen padi: yang kuning disabet, garisnya diputus di padi hijau (-1). Kebun: berhenti sendiri kalau tasnya penuh.
@@ -76,13 +76,12 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
   Selagi membidik, bot membaca letak cincinnya, menggeser jari sampai lurus ke bulatan, lalu melepas saat jaraknya pas.
   Kalau semua bulatan di luar jangkauan, ditunggu dulu supaya energinya tidak terbuang.
   Begitu tulisan ketuk muncul langsung ditekan. "Lanjut" di hasil mancing tidak pernah ditekan bot.
-  Di tampilan baru, layar bidiknya sudah diukur; layar gigit dan tarik dihitung dari letak lama dan disimpan sebagai
-  `mancing-gigit` / `mancing-tarik` supaya bisa dicek.
+  Di tampilan baru, layar bidiknya sudah diukur; layar gigit dan tarik dihitung dari letak lama.
 
 ## Yang belum
 
-Misi utama (kirim uang), cerita warga, bayar utang lewat DANA. Layar yang belum dikenal
-disimpan ke `/sdcard/WarungBot/` supaya bisa ditambahkan.
+Misi utama (kirim uang), cerita warga, bayar utang lewat DANA. Bot tidak menyimpan foto layar:
+kalau ada layar yang belum dikenal, kirim screenshot sendiri.
 
 ## Setelan
 

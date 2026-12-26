@@ -39,7 +39,6 @@ class Mancing:
         except (OSError, ValueError, KeyError, TypeError):
             self.gain = 1.0
         self.gagal = 0
-        self.foto = {}
         self.laju, self.tunda, self.lama = 1.0, 0.0, None    # gerak cincin dibanding rekaman lama, dipelajari tiap lemparan
         self.jauh = None                    # sejak kapan semua bulatan di luar jangkauan
         self.incar, self.abaikan = 0, 0.0   # lemparan beruntun ke bulatan emas yang belum kena
@@ -268,8 +267,6 @@ class Mancing:
                     if abs(mau - asli) > 10:
                         x = min(max(x + (mau - asli) / self.gain, 300), 1160)
                         m.hp.geser_tahan(x * S, 560 * S)
-                    if self.foto.get("mancing-bidik", 0) < 3:
-                        self.simpan(b, "mancing-bidik", 3)
                 sisa = lepas - telat - jam.time()
                 if sisa < lama * 1.3 + 0.05:
                     jam.sleep(max(0, sisa))
@@ -283,14 +280,7 @@ class Mancing:
                 json.dump({"gain": self.gain}, f)
         else:
             m.catat("cincin bidik tidak kelihatan, lemparan pakai hitungan")
-            self.simpan(a, "mancing-tanpa-cincin")
         return True
-
-    def simpan(self, a, alasan, kali=1):
-        """Layar mancing mirip semua, jadi dibatasi per alasan, bukan per kemiripan."""
-        if self.m.hp.baru and self.foto.get(alasan, 0) < kali:
-            self.foto[alasan] = self.foto.get(alasan, 0) + 1
-            self.m.tangkap(a, alasan, paksa=True)
 
     def lempar(self, a):
         m, cfg = self.m, self.m.cfg
@@ -303,7 +293,6 @@ class Mancing:
         if langka:
             self.incar += 1
             m.catat("ada bulatan emas/pink, itu yang diincar", self.incar == 1)
-            m.tangkap(a, "mancing-emas")
             if self.incar >= 6:             # berkali-kali tidak kena: mungkin bukan ikan
                 self.incar, self.abaikan = 0, m.jam.time() + 90
         ikan = langka[:1] or (self.ikan(a) if gelap is None else gelap)
@@ -364,11 +353,9 @@ class Mancing:
             f = self.fase(a)
             if f == "ketuk":
                 m.hp.ketuk(1200, 850)       # ikan langka lepas dalam sepersekian detik: ketuk dulu, sisanya nanti
-                self.simpan(a, "mancing-gigit")
             elif f == "tarik":
                 self.gagal = self.incar = 0
                 self.tarik(a, waktu)
-                self.simpan(a, "mancing-tarik")
             elif f == "bidik":
                 if sudah_lempar:
                     return                          # satu lemparan selesai, putaran baru
@@ -384,6 +371,4 @@ class Mancing:
                 sudah_lempar = True
                 m.jam.sleep(0.8)
             else:
-                if f == "pesan" and cepat:
-                    self.simpan(a, "mancing-pesan", 3)      # siapa tahu ini tulisan gigit yang belum dikenal
                 m.jam.sleep(0.005)

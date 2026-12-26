@@ -115,7 +115,6 @@ class Pilih(Lomba):
                 m.jam.sleep(0.05)
                 return
             m.catat("tulisannya kurang jelas, dipilih yang paling mirip")
-            m.tangkap(a, "pilih-ragu")
         self.ragu, self.nilai = None, self.skor(a)
         m.hp.ketuk(1720, self.BARIS[h[0]])
         self.akhir, self.kapan = h[1], m.jam.time()
@@ -380,9 +379,6 @@ class Packing(Lomba):
         i, s = (self.ukuran_baru if m.hp.baru else self.ukuran)(a), self.skor(a)
         if i is None:
             self.kapan = -1e9               # barang lama sudah pergi
-            self.buntu = self.buntu or m.jam.time()
-            if m.jam.time() - self.buntu > 1.5:
-                m.tangkap(a, "packing-tak-terbaca")
             m.jam.sleep(0.02)
             return
         self.buntu = 0.0

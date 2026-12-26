@@ -203,8 +203,6 @@ class Belanja:
             a = self.m._frame()
             if a is not None and syarat(a):
                 return a
-        if a is not None:
-            self.m.tangkap(a, "belanja-macet")
         return None
 
     def _ketuk(self, x, y):
@@ -325,8 +323,6 @@ class Belanja:
                 m.hp.ketuk(*t["Lanjut"])
             elif m.bawaan.ada_judul(a, "hp"):
                 self._ketuk(1418, 811)                  # TUTUP HP
-            else:
-                m.tangkap(a, "belanja-tutup")
             m.jam.sleep(0.8)
 
     def kerja(self, dialog=None):
@@ -381,7 +377,6 @@ class Belanja:
         p = self._cari_stok(a)
         if p is None:
             m.catat("tombol STOK tidak ketemu, restock dilewati", True)
-            m.tangkap(a, "stok-tak-ketemu")
             return False
         m.catat("stok menipis, buka belanja")
         m.hp.ketuk(*p)
@@ -407,8 +402,7 @@ class Belanja:
         a = m._frame()
         k = [q for q in (b.kotak_kuning(a) if a is not None else []) if q[2] - q[0] > 260 and q[1] > 500]
         if not k:
-            if a is not None:
-                m.tangkap(a, "belanja-tanpa-tombol")
+            m.catat("tombol lanjut di halaman bayar tidak ketemu, restock dibatalkan", True)
             return None
         x0, y0, x1, y1 = max(k, key=lambda q: q[1])
         m.hp.ketuk((x0 + x1) // 2, (y0 + y1) // 2)
@@ -422,7 +416,7 @@ class Belanja:
         a = m._frame()
         saldo = self.saldo(a)
         if not saldo:
-            m.tangkap(a, "saldo-tak-terbaca")
+            m.catat("saldo tidak terbaca, restock dibatalkan", True)
             return False
         batas = min(saldo * m.cfg["restock_maks_persen_uang"] // 100, saldo - ONGKIR)
         jumlah = self._isi_keranjang(self._ke_atas(a), batas)
@@ -446,8 +440,6 @@ class Belanja:
         total = b.rupiah(kuning(potong(a, 880, 300, 1120, 350))) if a is not None else None
         # Ongkir belum masuk hitungan keranjang (kurir Cepat dua kali lipatnya).
         if total is None or total > min(saldo, max(0, batas) + 3 * ONGKIR):
-            if a is not None:
-                m.tangkap(a, "bayar-tak-wajar")
             m.catat(f"restock dibatalkan, total {total} tidak wajar untuk saldo {saldo}", True)
             return False
         self._ketuk(696, 505)                           # neobank

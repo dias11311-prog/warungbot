@@ -308,8 +308,10 @@ class HP:
                 pass
         threading.Thread(target=kirim, daemon=True).start()
 
-    def simpan_publik(self, nama, data):
-        su(f"mkdir -p /sdcard/WarungBot && cat > /sdcard/WarungBot/{nama}", masukan=data)
+    def buang_foto(self, pola):
+        """Hapus foto layar buatan bot versi lama. Berkas lain di folder itu tidak disentuh."""
+        su(f"cd /sdcard/WarungBot 2>/dev/null || exit 0; ls | grep -Ex '{pola}' | xargs rm -f; "
+           "cd / && rmdir /sdcard/WarungBot 2>/dev/null; true")
 
     def dengar_volume(self, saat_dobel):
         """Tombol volume ditekan 2x cepat -> saat_dobel(). Jalan di belakang layar."""

@@ -53,7 +53,6 @@ class Popup:
         if m.jam.time() - self.dana_kapan > 12:
             self.dana_coba = 0
         p = self.cicil(a, x, y) if m.cfg["utang_dana"] else None
-        m.tangkap(a, "utang-dana" if p else "utang")
         if p is None or self.dana_coba >= 2:
             m.catat("popup: kasih utang, dicatat di buku")
             m.hp.ketuk(x, y)
@@ -198,7 +197,6 @@ class Kembalian:
                 m.hp.ketuk(1822, 912)               # Kosongkan
                 m.jam.sleep(0.4)
             else:
-                m.tangkap(a, "kembalian-buntu")
                 m.jam.sleep(0.5)
             return
         # Semua lembarnya sekaligus. Struk berikutnya langsung muncul begitu jumlahnya pas.
@@ -323,10 +321,10 @@ class Adu:
     def kerja(self, a):
         m = self.m
         if not self.latihan(a) and not m.cfg["adu_peringkat"]:
-            m.status = "adu warung peringkat: tidak diotomatiskan (lihat setelan adu_peringkat)"
+            m.status = "adu warung peringkat dimatikan di panel, kamu yang main"
             m.jam.sleep(1)
             return
-        m.status = "adu warung"
+        m.status = "adu warung" + ("" if self.latihan(a) else " peringkat")
         p = self.pesanan(a)
         ketuk = 0
         for b in p:
@@ -334,7 +332,6 @@ class Adu:
                 continue
             t = self.cari(a, b)
             if t is None:
-                m.tangkap(a, "adu-tak-ketemu")
                 continue
             for _ in range(b["jumlah"][1] - b["jumlah"][0]):
                 m.hp.ketuk(*t)

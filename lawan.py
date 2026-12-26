@@ -113,8 +113,6 @@ class Tebak(Lomba):
             if not all(hasil):
                 m.jam.sleep(0.05)
                 return
-            if not yakin:
-                m.tangkap(a, "tebak-ragu")
             self.urutan = [h[0][1] for h in hasil]
             m.hp.ketuk(*self.HAFAL)
             self.kapan = -1e9

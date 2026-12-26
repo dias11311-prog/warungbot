@@ -97,7 +97,6 @@ class Laundry(Lomba):
             if not self.masuk or kini - self.sejak < 1.5:
                 m.jam.sleep(0.05)
                 return
-            m.tangkap(a, "laundry-pesanan")
             sisa = [w for w in self.MOLTO if w not in self.salah]
             if not sisa:
                 self.salah = set()

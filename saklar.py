@@ -30,6 +30,8 @@ KERJA = [("nasi kotak", "Nasi kotak"), ("sembako", "Bagi sembako"), ("rengginang
          ("sunlight", "Cuci piring"), ("telusuri", "Telusuri noda"), ("kebun", "Kebun buah")]
 WARUNG = [("kembalian", "Hitung kembalian"), ("bungkus", "Bungkus rapi"), ("tebak", "Tebak pesanan"),
           ("adu", "Adu warung (latihan)")]
+# Saklar biasa yang tampil bareng minigame warung. Bawaannya mati.
+PERINGKAT = ("adu_peringkat", "Adu warung (peringkat)", "Akunmu bisa berisiko")
 # (kunci, nama, satuan, paling kecil, paling besar)
 ANGKA = [
     ("restock_batas", "Belanja kalau stok tinggal", "barang", 1, 30),
@@ -42,7 +44,7 @@ ANGKA = [
     ("mancing_energi_min", "Berhenti mancing di energi", "%", 0, 90),
     ("jam_tutup", "Terakhir buka warung", "jam game", None, None),
 ]
-BOLEH = {k for _, isi in FITUR for k, _, _ in isi}
+BOLEH = {k for _, isi in FITUR for k, _, _ in isi} | {PERINGKAT[0]}
 GAME = dict(KERJA + WARUNG)
 _kunci = threading.Lock()
 
@@ -56,7 +58,7 @@ def keadaan(cfg):
 
 def daftar():
     game = lambda isi: [("game:" + k, n, "") for k, n in isi]
-    return {"fitur": FITUR + [("Kerja sampingan", game(KERJA)), ("Minigame warung", game(WARUNG))], "angka": ANGKA}
+    return {"fitur": FITUR + [("Kerja sampingan", game(KERJA)), ("Minigame warung", game(WARUNG) + [PERINGKAT])], "angka": ANGKA}
 
 
 def atur(cfg, folder, kunci, nilai):
@@ -65,7 +67,7 @@ def atur(cfg, folder, kunci, nilai):
         if kunci in BOLEH or kunci[:5] == "game:" and kunci[5:] in GAME:
             if not isinstance(nilai, bool):
                 raise ValueError(kunci)
-            nama = next((n for _, isi in FITUR for k, n, _ in isi if k == kunci), None) or GAME[kunci[5:]]
+            nama = next((n for _, isi in FITUR + [("", [PERINGKAT])] for k, n, _ in isi if k == kunci), None) or GAME[kunci[5:]]
             teks = f"{nama}: {'NYALA' if nilai else 'MATI'}"
             if kunci[:5] == "game:":
                 mati = [g for g in cfg.get("game_mati", []) if g != kunci[5:]]

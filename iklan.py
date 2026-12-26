@@ -276,6 +276,4 @@ class Iklan:
         if not berjalan and kini - self.acuan > self.sabar and not self.lapor:
             self.lapor = True
             m.catat("iklan belum ada X atau skip yang dikenal, tutup sendiri dulu", True)
-            if a.shape[0] < a.shape[1]:
-                m.tangkap(a, "iklan-tanpa-x")
         m.jam.sleep(0.4)
