@@ -13,7 +13,7 @@ from numpy.lib.stride_tricks import sliding_window_view
 LEBAR, TINGGI = 2400, 1080
 SUDUT = 2.86                      # kemiringan kertas pesanan (derajat)
 POROS = (1200, 275)
-AREA_KERTAS = (930, 150, 1480, 800)
+AREA_KERTAS = (850, 150, 1550, 800)
 KUNING = (255, 236, 130)
 TINGGI_JUDUL = 66                 # dari tepi atas kertas sampai garis pertama
 KIRI_NAMA = 76                    # nama mulai setelah ikon
@@ -24,7 +24,7 @@ CELAH_JUMLAH = 10                 # jarak maksimum antar angka ("11" cukup rengg
 RAK = [
     ("dapur", (238, 418, 598, 779), (355, 496, 637, 777), 68),
     ("camilan", (1620, 1801, 1981, 2161), (355, 496, 637, 777), 68),
-    ("pulsa", (372, 522, 671, 821, 970), (981,), 50),
+    ("pulsa", (368, 512, 656, 799, 939), (981,), 50),
 ]
 PUTIH_AKTIF = 195                 # barang terkunci tulisannya redup (puncak ~145)
 AMBANG_HURUF = (0.95, 0.86, 0.77, 0.68)  # dicoba bergantian, diambil yang paling cocok
@@ -88,6 +88,7 @@ class Pembaca:
     def __init__(self, berkas=None):
         berkas = berkas or os.path.join(os.path.dirname(os.path.abspath(__file__)), "template.npz")
         self.nama, self.angka, self.label = [], [], {}
+        self._ingat_sel = {}
         with np.load(berkas) as d:
             for kunci in d.files:
                 jenis, _, teks = kunci.split("|")
@@ -191,42 +192,81 @@ class Pembaca:
         hijau = (g[..., 1] - g[..., 0] > 15)[atas:bawah - 3, kiri:kanan + 1] & (beda > 120)
         satu = self._satu_kolom(beda, hijau) or [
             {"nama": None, "gambar": None, "jumlah": None, "lengkap": False}]
-        if beda.shape[1] < LEBAR_DUA_KOLOM or (satu and all(b["lengkap"] or (b["nama"] and b["jumlah"]) for b in satu)):
+        if beda.shape[1] < LEBAR_DUA_KOLOM:
             return satu
-        dua = self._dua_kolom(beda, hijau)
-        return dua if sum(b["nama"] is not None for b in dua) > sum(b["nama"] is not None for b in satu) else satu
+        # Kertas lebar selalu dicoba dua-duanya: kalau kolom kiri sudah hijau semua, bacaan satu kolom tampak beres.
+        dua = self._dua_kolom(g[atas:bawah - 3, kiri:kanan + 1], beda)
+        jelas = lambda p: sum(bool(b["nama"] and (b["jumlah"] or b["lengkap"])) for b in p)
+        return dua if jelas(dua) > jelas(satu) else satu
 
-    def _dua_kolom(self, beda, hijau):
-        """Pesanan banyak barang: dua kolom, jumlah di bawah nama."""
+    def _dua_kolom(self, warna, beda):
+        """Pesanan banyak barang: dua kolom. Jumlahnya bisa di bawah nama, bisa di kanannya.
+
+        Tiap sel dibatasi garis tipis; nama dan jumlah dibedakan dari warnanya, bukan dari letaknya.
+        """
         t, l = beda.shape
-        hasil = []
-        for x0, x1 in ((KIRI_NAMA, l // 2 + 8), (l // 2 + KIRI_NAMA - 14, l - 7)):
-            k = beda[:, x0:x1]
-            ada = (k > 150).sum(1) > 0
-            ada[:TINGGI_JUDUL] = False
-            ys = np.where(ada)[0]
-            if not len(ys):
+        garis = np.where(((beda > 22) & (beda < 160)).mean(1) > 0.45)[0]
+        garis = [int(q[0]) for q in np.split(garis, np.where(np.diff(garis) > 4)[0] + 1) if len(q)]
+        garis = [y for y in garis if y >= TINGGI_JUDUL - 12]
+        if not garis:
+            return []
+        batas = garis + ([t] if t - garis[-1] > 40 else [])
+        r, h = warna[..., 0], warna[..., 1]
+        hijau = (h - r > 15) & (beda > 120)
+        jingga = (r - h > 45) & (r > 130) & (beda > 90)
+        kiri, kanan = [], []
+        for y0, y1 in zip(batas, batas[1:]):
+            if y1 - y0 < 36:
                 continue
-            nama = []
-            for g in np.split(ys, np.where(np.diff(ys) > 2)[0] + 1):
-                if len(g) < 9:
-                    continue
-                m = k[g[0]:g[-1] + 1] > 150
-                xs = np.where(m.any(0))[0]
-                # Jumlah selalu di kiri; sisa ikon kolom sebelah dibuang lewat celah lebar.
-                putus = np.where(np.diff(xs) > 22)[0]
-                kanan = xs[putus[0]] + 1 if len(putus) else xs[-1] + 1
-                lengkap = hijau[g[0]:g[-1] + 1, x0:x1].sum() > 40
-                jumlah = self.baca_jumlah(m[:, xs[0]:kanan], lengkap)
-                if jumlah is None and not lengkap:
-                    nama.append((g[0], g[-1] + 1, kanan))
-                    continue
-                gbr = k[nama[0][0]:nama[-1][1], :max(n[2] for n in nama)] > 220 if nama else None
-                hasil.append({"nama": self.baca_nama(gbr) if gbr is not None else None,
-                              "gambar": kotak(gbr) if gbr is not None else None, "jumlah": jumlah,
-                              "lengkap": bool(lengkap)})
-                nama = []
-        return hasil
+            for hasil, x0, x1 in ((kiri, 60, l // 2 + 5), (kanan, l // 2 + 50, l - 7)):
+                s = slice(y0 + 4, y1 - 2)
+                b = self._sel(beda[s, x0:x1], jingga[s, x0:x1], hijau[s, x0:x1], 16)
+                if b:
+                    b["ikon"] = warna[s, max(4, x0 - 60):x0 + 18]
+                    hasil.append(b)
+        return kiri + kanan
+
+    def _sel(self, beda, jingga, hijau, mulai):
+        """Satu barang di kertas dua kolom. `mulai`: sesudah kolom ini pasti bukan ikon lagi."""
+        lengkap = hijau[:, mulai:].sum() > 40
+        m = hijau if lengkap else jingga
+        k = [(x + mulai, y, *p.shape) for x, y, p in potongan(m[:, mulai:]) if p.sum() >= 12 and p.shape[0] >= 9]
+        jumlah, bukan = None, np.zeros_like(jingga)
+        if k:
+            # Angkanya satu baris: ambil yang setinggi dan sederet dengan potongan paling kanan bawah.
+            a = max(k, key=lambda q: (q[0] + q[3] if lengkap else q[0]))
+            k = [q for q in k if abs(q[1] + q[2] / 2 - a[1] - a[2] / 2) < 9]
+            x0, x1 = min(q[0] for q in k), max(q[0] + q[3] for q in k)
+            y0, y1 = min(q[1] for q in k), max(q[1] + q[2] for q in k)
+            jumlah = self.baca_jumlah(beda[max(0, y0 - 1):y1 + 1, max(0, x0 - 1):x1 + 1] > 150, lengkap)
+            bukan[max(0, y0 - 3):y1 + 3, max(0, x0 - 4):x1 + 4] = True
+        tulis = (beda > 220) & ~bukan & ~hijau
+        if tulis[:, mulai:].sum() < 40:
+            return None
+        # Ikon kadang mepet ke nama. Coba beberapa potongan, pakai yang paling mirip sebuah nama.
+        nama, skor, selisih, x = self._nama_sel(tulis, mulai)
+        baik = nama and skor >= COCOK_NAMA and selisih >= 0.04
+        return {"nama": nama if baik else None, "gambar": kotak(tulis[:, x if baik else mulai:]), "jumlah": jumlah,
+                "lengkap": bool(lengkap)}
+
+    def _nama_sel(self, tulis, mulai):
+        """(nama, skor, selisih, potong kiri). Kertasnya diam, jadi sel yang sama tidak dihitung dua kali."""
+        kunci = tulis.shape, np.packbits(tulis).tobytes()
+        if kunci in self._ingat_sel:
+            return self._ingat_sel[kunci]
+        terbaik, sudah = (None, 0.0, 0.0, mulai), set()
+        for x in range(mulai + 4, -1, -2):
+            m = kotak(tulis[:, x:])
+            if m is None or m.shape in sudah:
+                continue
+            sudah.add(m.shape)
+            terbaik = max(terbaik, (*self._paling_mirip(m, self.nama, 0.13), x), key=lambda c: c[1])
+            if terbaik[1] > 0.88 and x <= mulai - 4:
+                break
+        if len(self._ingat_sel) > 60:
+            self._ingat_sel.clear()
+        self._ingat_sel[kunci] = terbaik
+        return terbaik
 
     def _satu_kolom(self, beda, hijau):
         lebar = beda.shape[1]
@@ -316,8 +356,9 @@ class Pembaca:
             th, tw = t.shape
             if tw > a.shape[1] or th > a.shape[0]:
                 continue
-            x0 = max(0, (a.shape[1] - tw) // 2 - 4)
-            area = a[4:, x0:x0 + tw + 8]
+            g = 12 if a.shape[1] < 150 else 4       # letak kolom konter pulsa bergeser antar versi
+            x0 = max(0, (a.shape[1] - tw) // 2 - g)
+            area = a[4:, x0:x0 + tw + 2 * g]
             j = sliding_window_view(area, (th, tw)).reshape(-1, th * tw)
             j = j - j.mean(1, keepdims=True)
             v = (t - t.mean()).ravel()
@@ -365,5 +406,10 @@ class Pembaca:
         slot = nilai[0][1]
         if baris["nama"] and self.kenali_slot(slot) != baris["nama"]:
             return None          # slot itu lebih mirip barang lain
-        lain = [n[0] for n in nilai if n[1] is not slot]
-        return slot if not lain or nilai[0][0] - lain[0] >= jarak else None
+        for skor, r in nilai:
+            if r is slot or nilai[0][0] - skor >= jarak:
+                continue
+            # "2 GB" dan "10 GB" skornya mepet: meragukan hanya kalau slot itu juga terbaca sebagai barang yang sama.
+            if not baris["nama"] or self.kenali_slot(r) == baris["nama"]:
+                return None
+        return slot

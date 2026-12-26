@@ -42,7 +42,7 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
 
 ## Yang otomatis
 
-- Layani pembeli, termasuk pesanan dua kolom.
+- Layani pembeli, termasuk pesanan dua kolom dan konter pulsa. Barang yang masih terkunci sudah dikenali: langsung dilayani begitu kebuka.
 - Pembeli minta ngutang: tombol biru **CICIL 0%** (DANA) kalau ada, kalau tidak **Kasih utang** di buku.
 - Restock begitu ada satu lingkaran stok merah: SEMUA barang diisi sampai TOTAL stoknya 15, jadi yang dibeli
   cuma kekurangannya (stok 8 beli 7). Promo 15% ke atas sampai total 20.
@@ -81,7 +81,7 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
 
 ## Yang belum
 
-Misi utama (kirim uang), cerita warga, bayar utang lewat DANA, pulsa dan token. Layar yang belum dikenal
+Misi utama (kirim uang), cerita warga, bayar utang lewat DANA. Layar yang belum dikenal
 disimpan ke `/sdcard/WarungBot/` supaya bisa ditambahkan.
 
 ## Setelan

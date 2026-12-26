@@ -671,7 +671,7 @@ class Jalan:
             self.apa = "luar"
         elif (a[::40, ::40].max(2) < 30).mean() > 0.9:
             self.apa = "gelap"
-        elif b.ada_judul(a, "keluar warung") or b.ada_judul(a, "baru keluar warung"):
+        elif b.ada_judul(a, "keluar warung") or b.cari_judul(a, "baru keluar warung", 10, 30):
             self.apa = "warung"
         return self.apa is not None
 

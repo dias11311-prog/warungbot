@@ -52,6 +52,8 @@ class Belanja:
         """Titik rak yang lingkaran stoknya merah."""
         hasil = []
         for s in self.m.pembaca.rak(a):
+            if s["panel"] == "pulsa":
+                continue                    # pulsa tidak punya stok, tapi kartunya ada yang merah
             r = a[s["y"] - 18:s["y"] + 23, s["x"] + 42:s["x"] + 83].astype(np.int16)
             merah = (r[..., 0] > 170) & (r[..., 1] < 75) & (r[..., 2] < 75)
             pinggir = r.min(2) > 200
@@ -250,7 +252,7 @@ class Belanja:
             a = m._frame()
             if a is None:
                 return
-            if m.pembaca.pesanan(a) is not None or m.bawaan.ada_judul(a, "baru keluar warung"):
+            if m.pembaca.pesanan(a) is not None or m.bawaan.cari_judul(a, "baru keluar warung", 10, 30):
                 return
             t = m.bawaan.tombol(a, ["Lanjut"])
             if m.bawaan.ada_judul(a, "bayar?"):
@@ -283,11 +285,16 @@ class Belanja:
         """Titik ikon STOK di baris bawah. Letaknya berubah menurut versi game dan buka/tutupnya warung."""
         terbaik = (0.0, None)
         for n in ("stok", "baru stok"):
-            x, y, t = self.m.bawaan.judul_[n]
-            r = abu(a[y - 10:y + t.shape[0] + 10, 1150:2350])
-            for x0 in range(0, r.shape[1] - t.shape[1], 60):
-                terbaik = max(terbaik, (cari_teks(r[:, x0:x0 + t.shape[1] + 64], t),
-                                        (1150 + x0 + 32 + t.shape[1] // 2, y - 60)))
+            _, _, t = self.m.bawaan.judul_[n]
+            for y in range(940, 1068 - t.shape[0], 14):     # tinggi barisnya pernah berubah antar versi
+                r = abu(a[y:y + t.shape[0] + 14, 1150:2350])
+                if r.max() < 200:
+                    continue
+                for x0 in range(0, r.shape[1] - t.shape[1], 60):
+                    terbaik = max(terbaik, (cari_teks(r[:, x0:x0 + t.shape[1] + 64], t),
+                                            (1150 + x0 + 32 + t.shape[1] // 2, y + 7 - 60)))
+            if terbaik[0] > 0.9:
+                break
         return terbaik[1] if terbaik[0] > 0.75 else None
 
     def _buka_hp(self, dialog):

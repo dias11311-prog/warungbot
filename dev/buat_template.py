@@ -10,6 +10,11 @@ NAMA = """Mie goreng|Mie rebus|Telur|Beras|Wipol|Makanan kucing|Sunlight|Rinso|M
 Garam Segitiga Emas|Galon|LPG 3 kg|Gula|Minyak 1L Segitiga Emas|Ciki|Permen|Biskuit|Air mineral
 Kopi sachet|Roti|Jamu|Granita Teh Tarik|Rengginang|Granita Cappucino|Minuman energi|Soda|Susu kotak
 Es krim|Kurma|Sirup|Top-up DANA 50 ribu|2 GB|5 GB|10 GB|Token listrik""".replace("\n", "|").split("|")
+# Sebutan lain di kertas pesanan. "Kuota/Paket" masih dugaan: belum pernah terlihat, cuma jaga-jaga.
+ALIAS = {"Top-up DANA 50 ribu": ["Top-up DANA"], "Token listrik": ["Token PLN"]}
+for _b in ("2 GB", "5 GB", "10 GB"):
+    ALIAS[_b] = [f"{p} {_b}" for p in ("Kuota", "Paket", "Paket data", "Kuota data", "Paket internet", "Paket kuota")]
+PULSA = ("Top-up DANA 50 ribu", "2 GB", "5 GB", "10 GB", "Token listrik")
 H = 24
 UKURAN = 96
 
@@ -31,11 +36,17 @@ def bit(im, h):
 
 # Ukuran font label rak (px): satu baris, dua baris, dan panel pulsa yang lebih kecil.
 SATU, DUA = (19.25, 20.75, 21.5, 22, 22.5, 23), (18, 21, 21.5)
+KECIL = (16, 16.5, 17, 17.5, 18)
 hasil = {}
 
 
 def simpan(jenis, teks, a):
     hasil[f"{jenis}|{len(hasil)}|{teks}"] = a
+
+
+def belah(teks):
+    kata = teks.split(" ")
+    return [" ".join(kata[:i]) + "\n" + " ".join(kata[i:]) for i in range(1, len(kata))]
 
 
 def label(teks, berkas, ukuran):
@@ -48,17 +59,23 @@ def label(teks, berkas, ukuran):
 for berkas in sys.argv[1:]:
     f = ImageFont.truetype(berkas, UKURAN)
     for n in NAMA:
+        dua = belah(n)
+        for t in [n] + ALIAS.get(n, []):
+            simpan("nama", n, bit(gambar(t, f), H))
+            for d in belah(t):
+                for rata in ("center", "left"):
+                    simpan("nama", n, bit(gambar(d, f, rata), H * 2))
         kata = n.split(" ")
-        dua = [" ".join(kata[:i]) + "\n" + " ".join(kata[i:]) for i in range(1, len(kata))]
-        simpan("nama", n, bit(gambar(n, f), H))
-        for d in dua:
-            for rata in ("center", "left"):
-                simpan("nama", n, bit(gambar(d, f, rata), H * 2))
+        if len(n) > 16:                     # kolom kertas yang sempit memotongnya jadi tiga baris
+            for i in range(1, len(kata) - 1):
+                for j in range(i + 1, len(kata)):
+                    t = "\n".join(" ".join(k) for k in (kata[:i], kata[i:j], kata[j:]))
+                    simpan("nama", n, bit(gambar(t, f, "left"), H * 3))
         if "800" in berkas:
-            for u in SATU:
+            for u in SATU + (KECIL if n in PULSA else ()):
                 simpan("label", n, label(n, berkas, u))
             for d in dua:
-                for u in DUA:
+                for u in DUA + (KECIL if n in PULSA else ()):
                     simpan("label", n, label(d, berkas, u))
     for c in "0123456789/":
         simpan("angka", c, bit(gambar(c, f), H))
