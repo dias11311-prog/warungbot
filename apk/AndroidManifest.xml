@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="id.warungbot.app">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <queries><package android:name="com.neopawstudio.warunglife"/></queries>
+    <application android:label="WarungBot" android:icon="@mipmap/ikon" android:theme="@style/Tema"
+        android:allowBackup="false" android:extractNativeLibs="true" android:networkSecurityConfig="@xml/jaringan">
+        <activity android:name=".Utama" android:exported="true" android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/pintas"/>
+        </activity>
+        <!-- Proses sendiri: mematikan bot berarti mengakhiri proses ini, aplikasinya tetap terbuka. -->
+        <service android:name=".Bot" android:exported="false" android:process=":bot"/>
+    </application>
+</manifest>

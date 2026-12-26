@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="kembali" android:enabled="true" android:icon="@drawable/kecil" android:shortcutShortLabel="@string/versi_lama">
+        <intent android:action="id.warungbot.app.KEMBALI" android:targetPackage="id.warungbot.app" android:targetClass="id.warungbot.app.Utama"/>
+    </shortcut>
+</shortcuts>

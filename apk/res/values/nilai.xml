@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="versi_lama">Pakai versi lama</string>
+    <color name="biru">#1d2c50</color>
+    <color name="atap">#8f2a1e</color>
+    <style name="Tema" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/biru</item>
+        <item name="android:colorBackground">@color/biru</item>
+        <item name="android:statusBarColor">@color/atap</item>
+        <item name="android:navigationBarColor">@color/biru</item>
+    </style>
+</resources>

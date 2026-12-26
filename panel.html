@@ -21,14 +21,14 @@ body.jeda #ganti{background:#3f9a3c;box-shadow:0 5px 0 #27692a}
 #tab button[aria-selected=true]{background:#ffd34d;border-color:#ffd34d;color:#4a2b05}
 .kartu{position:relative;margin-top:24px;background:#263a68;border:2px solid #45609f;border-radius:18px;padding:18px 12px 4px}
 h2{position:absolute;top:-16px;left:50%;transform:translateX(-50%);white-space:nowrap;font:400 16px/1 "Lilita One",sans-serif;letter-spacing:.4px;color:#ffd34d;background:#1d2c50;border:2px solid #ffd34d;border-radius:16px;padding:6px 16px}
-label.b{display:flex;align-items:center;gap:12px;min-height:50px;padding:4px 0;border-top:1px solid #3a5187;cursor:pointer}h2+label.b{border:0}
-label.b svg{flex:none;width:32px;height:32px}label.b span{flex:1;min-width:0}small{display:block;font-size:13px;color:#b9c8ee}
-input[type=checkbox]{appearance:none;flex:none;width:52px;height:31px;border-radius:16px;background:#111c38;border:2px solid #5b74ae;position:relative;cursor:pointer;transition:background .15s}
+label.b{display:flex;align-items:center;min-height:50px;padding:4px 0;border-top:1px solid #3a5187;cursor:pointer}h2+label.b{border:0}
+label.b svg{flex:none;width:32px;height:32px;margin-right:12px}label.b>input{margin-left:12px}label.b span{flex:1;min-width:0}small{display:block;font-size:13px;color:#b9c8ee}
+input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:52px;height:31px;border-radius:16px;background:#111c38;border:2px solid #5b74ae;position:relative;cursor:pointer;transition:background .15s}
 input[type=checkbox]::after{content:"";position:absolute;top:2px;left:2px;width:23px;height:23px;border-radius:50%;background:#93a3c8;transition:.15s}
 input[type=checkbox]:checked{background:#46b13f;border-color:#8be27f}input[type=checkbox]:checked::after{transform:translateX(21px);background:#fff}
 .petak{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;padding:21px 9px 9px}
-.petak label.b{flex-direction:column;justify-content:flex-start;gap:3px;border:2px solid #56c04e;border-radius:14px;background:#1d2c50;min-height:74px;padding:5px 1px 4px;text-align:center;font-size:13px;line-height:1.12;position:relative}
-.petak label.b svg{width:32px;height:32px}.petak label.b span{flex:1;display:grid;place-items:center}
+.petak label.b{flex-direction:column;justify-content:flex-start;border:2px solid #56c04e;border-radius:14px;background:#1d2c50;min-height:74px;padding:5px 1px 4px;text-align:center;font-size:13px;line-height:1.12;position:relative}
+.petak label.b svg{width:32px;height:32px;margin:0 0 3px}.petak label.b>input{margin:0}.petak label.b span{flex:1;display:grid;place-items:center}
 .petak input[type=checkbox]{position:absolute;top:-6px;right:-5px;width:21px;height:21px;border-radius:50%;border:2px solid #263a68}
 .petak input[type=checkbox]::after{inset:0;margin:auto;width:9px;height:3px;border-radius:2px;background:#93a3c8}
 .petak input[type=checkbox]:checked{border-color:#263a68}.petak input[type=checkbox]:checked::after{width:5px;height:9px;border-radius:0;background:none;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:translateY(-1px) rotate(45deg)}
@@ -36,9 +36,10 @@ input[type=checkbox]:checked{background:#46b13f;border-color:#8be27f}input[type=
 @media(min-width:620px){.petak{grid-template-columns:repeat(7,minmax(0,1fr))}}
 .isi{flex:none;width:80px;min-height:44px;text-align:center;border:2px solid #ffd34d;border-radius:12px;background:#fff6e6;color:#4a2b05;font-weight:800;font-size:18px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto;font:600 13px/1.6 Nunito,sans-serif;padding-bottom:10px;color:#dfe8ff}
+#kosong{margin-top:24px;text-align:center;color:#b9c8ee}#app{display:grid;grid-template-columns:1fr 1fr;margin-top:12px}#app>*{border:0;border-radius:14px;font-weight:800;box-shadow:0 3px 0 #b9a888}button:disabled{opacity:.5}#rangka{padding-bottom:14px}#rangka p{margin-top:8px}
 small.sat{display:inline;margin-left:6px}input:disabled{opacity:.45}.petak label.b:has(input:disabled){border-color:#3a5187}.petak label.b:has(input:disabled) svg{filter:grayscale(1);opacity:.45}.petak label.b:has(input:disabled) span{color:#a9b7d8}.isi.salah{border-color:#ff5a4d;background:#ffe1dd}
 .putus #ganti{display:none}.kartu>*+*{margin-top:12px}.kartu>label.b{margin:0}summary{font-weight:800;color:#ffd34d;cursor:pointer;min-height:44px;line-height:44px}
-.baris{display:flex;gap:8px;flex-wrap:wrap}.baris>*{flex:1 1 150px;min-width:0;min-height:46px;border-radius:12px;border:2px solid #ffd34d;background:#fff6e6;color:#4a2b05;padding:0 14px}
+.baris{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.baris>*{min-width:0;min-height:46px;border-radius:12px;border:2px solid #ffd34d;background:#fff6e6;color:#4a2b05;padding:0 14px}
 #wadah{position:relative;overflow:auto;border-radius:12px}#gbr{display:block;width:1200px;max-width:none}#titik{position:absolute;width:36px;height:36px;margin:-18px 0 0 -18px;border:3px solid #ff3b5c;pointer-events:none}
 #tombol{list-style:none;padding:0}#tombol li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0}#tombol button{min-height:44px;padding:0 14px;border:0;background:none;color:#ff9b90;font-weight:800}
 #pesan:empty{display:none}#galat{position:fixed;left:16px;right:16px;bottom:16px;max-width:520px;margin:auto;padding:14px 16px;border-radius:14px;background:#fff6e6;color:#7a1c12;box-shadow:0 6px 20px rgba(0,0,0,.4)}
@@ -48,9 +49,11 @@ body{padding-top:env(safe-area-inset-top,0px)}
 <svg id="adegan" viewBox="0 0 400 100" preserveAspectRatio="xMidYMin meet" aria-hidden="true"><rect x="-500" width="1400" height="100" fill="#8ed0f5"/><g fill="#5fae57"><circle cx="0" cy="66" r="36"/><circle cx="-70" cy="60" r="50"/><circle cx="400" cy="64" r="38"/><circle cx="474" cy="58" r="52"/></g><rect x="-500" y="88" width="1400" height="12" fill="#c9b79c"/><path d="M34 14h332v86H34z" fill="#8a5130"/><path d="M44 20h312v80H44z" fill="#ffd08a"/><use href="#i-canned-food" x="62" y="49" width="24" height="24"/><use href="#i-canned-food" x="84" y="49" width="24" height="24"/><use href="#i-rengginang" x="112" y="49" width="24" height="24"/><use href="#i-wrapped-gift" x="140" y="49" width="24" height="24"/><use href="#i-hot-beverage" x="168" y="49" width="24" height="24"/><use href="#i-television" x="204" y="49" width="24" height="24"/><use href="#i-red-apple" x="236" y="49" width="24" height="24"/><use href="#i-red-apple" x="258" y="49" width="24" height="24"/><use href="#i-cooked-rice" x="286" y="49" width="24" height="24"/><use href="#i-purse" x="314" y="49" width="24" height="24"/><path d="M44 73h312v5H44z" fill="#9c6238"/><g id="pintu"><path d="M44 36h312v64H44z" fill="#8d99b0"/><path d="M44 45h312" stroke="#6b7790" stroke-width="1.500"/><path d="M44 54h312" stroke="#6b7790" stroke-width="1.500"/><path d="M44 63h312" stroke="#6b7790" stroke-width="1.500"/><path d="M44 72h312" stroke="#6b7790" stroke-width="1.500"/><path d="M44 81h312" stroke="#6b7790" stroke-width="1.500"/><path d="M44 90h312" stroke="#6b7790" stroke-width="1.500"/><path d="M44 99h312" stroke="#6b7790" stroke-width="1.500"/><rect x="146" y="51" width="108" height="27" rx="6" fill="#fff6e6" stroke="#8a5130" stroke-width="2.500"/><text id="papan" x="200" y="70.500" text-anchor="middle" font-family="Lilita One" font-size="16" fill="#b93c28">ISTIRAHAT</text></g><path d="M24 12h32v24a16 12 0 0 1-32 0z" fill="#e23b30"/><path d="M56 12h32v24a16 12 0 0 1-32 0z" fill="#fff6e6"/><path d="M88 12h32v24a16 12 0 0 1-32 0z" fill="#e23b30"/><path d="M120 12h32v24a16 12 0 0 1-32 0z" fill="#fff6e6"/><path d="M152 12h32v24a16 12 0 0 1-32 0z" fill="#e23b30"/><path d="M184 12h32v24a16 12 0 0 1-32 0z" fill="#fff6e6"/><path d="M216 12h32v24a16 12 0 0 1-32 0z" fill="#e23b30"/><path d="M248 12h32v24a16 12 0 0 1-32 0z" fill="#fff6e6"/><path d="M280 12h32v24a16 12 0 0 1-32 0z" fill="#e23b30"/><path d="M312 12h32v24a16 12 0 0 1-32 0z" fill="#fff6e6"/><path d="M344 12h32v24a16 12 0 0 1-32 0z" fill="#e23b30"/><path d="M20 7h360v7H20z" fill="#8f2a1e"/><rect x="118" y="5" width="164" height="35" rx="8" fill="#e23b30" stroke="#ffd34d" stroke-width="3"/><text x="200" y="31" text-anchor="middle" font-family="Lilita One" font-size="24" fill="#fff">WARUNGBOT</text></svg>
 <main>
 <section id="utama"><div><h1 id="keadaan">Menghubungkan</h1><p id="status" aria-live="polite"></p><p id="hitung"></p></div><button id="ganti">Jeda</button></section>
+<div id="app" class="baris" hidden><button id="game">Buka game</button><button id="daya"></button></div>
 <div id="tab" role="tablist" aria-label="Bagian panel"></div>
 <div id="kisi"></div>
-<div data-tab="Catatan"><section class="kartu"><h2>Catatan bot</h2><pre id="log"></pre></section>
+<p id="kosong" hidden>Saklar dan angkanya muncul setelah bot nyala.</p>
+<div data-tab="Catatan"><section class="kartu" id="rangka" hidden><h2>Aplikasi</h2><p id="versi"></p><div class="baris"><button id="perbarui">Update bot</button><button id="kembali">Pakai versi lama</button></div></section><section class="kartu"><h2>Catatan bot</h2><pre id="log"></pre></section>
 <details class="kartu"><summary>Ajari tombol</summary>
 <p>Untuk popup atau tombol yang belum dikenal bot. Pilih layar, sentuh tombolnya di gambar, beri nama, simpan. Bot akan menekannya tiap kali muncul. Jangan ajarkan tombol beli, iklan, atau pembayaran uang asli.</p>
 <div class="baris"><select id="pilih" aria-label="Pilih layar"></select><button id="muat">Tampilkan</button></div>
@@ -59,6 +62,8 @@ body{padding-top:env(safe-area-inset-top,0px)}
 <p id="pesan" aria-live="polite"></p><ul id="tombol"></ul></details></div>
 </main><p id="galat" role="alert" hidden></p>
 <script>
+// WebView lama (sebelum Chrome 86) belum punya replaceChildren.
+if(!Element.prototype.replaceChildren)Element.prototype.replaceChildren=function(...k){this.textContent='';this.append(...k)};
 const $=i=>document.getElementById(i),el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
 let titik=null,layar=null,daftar='',tombol='',sibuk=0,waktu;
 const galat=t=>{$('galat').textContent=t;$('galat').hidden=false;clearTimeout(waktu);waktu=setTimeout(()=>$('galat').hidden=true,5000)};
@@ -67,7 +72,7 @@ const IKON={"melayani":"shopping-bags","buka_warung":"warung","restock":"package
 const ikon=k=>{const t=document.createElement('template');if(IKON[k])t.innerHTML=`<svg aria-hidden="true"><use href="#i-${IKON[k]}"/></svg>`;return t.content};
 const isian={},TAB=['Warung','Luar','Main','Angka','Catatan'],LETAK={'Warung':'Warung','Luar warung':'Luar','Kerja sampingan':'Main','Minigame warung':'Main'};
 let tab;try{tab=localStorage.tab}catch(e){}if(!TAB.includes(tab))tab='Warung';
-function buka(n){tab=n;try{localStorage.tab=n}catch(e){}
+function buka(n){tab=n;if(window.WarungApp)$('kosong').hidden=n==='Catatan'||Object.keys(isian).length>0;try{localStorage.tab=n}catch(e){}
  for(const b of $('tab').children){const p=b.textContent===n;b.setAttribute('aria-selected',p);b.tabIndex=p?0:-1}
  for(const e of document.querySelectorAll('[data-tab]'))e.hidden=e.dataset.tab!==n}
 $('tab').append(...TAB.map(n=>{const b=el('button',{onclick:()=>buka(n)},ikon('tab '+n),n);b.setAttribute('role','tab');return b}));
@@ -86,10 +91,18 @@ async function bangun(){
    c.classList.toggle('salah',!ok);if(!ok)galat(a===null?'Tulis jamnya seperti 18.30.':`${n}: isi angka ${a} sampai ${b}.`)};
   return el('label',{className:'b'},ikon(k.replace('game:','')),el('span',{},n,...(sat?[el('small',{className:'sat',textContent:sat})]:[])),c)}))));
  $('kisi').replaceChildren(...kisi);buka(tab)}
+const A=window.WarungApp;let info=null;
+function aplikasi(){
+ if(!A)return;
+ const d=info=JSON.parse(A.info()),s=!!d.sibuk;$('app').hidden=$('rangka').hidden=false;
+ $('daya').textContent=d.hidup?'Matikan bot':'Nyalakan bot';for(const i of['daya','perbarui','kembali'])$(i).disabled=s;
+ $('versi').textContent=s?d.sibuk+'...':(d.pesan||!d.kabar?'':d.kabar+' ')+'Terpasang: VERSI '+d.versi+(d.lama?', cadangan: VERSI '+d.lama:'');$('kembali').disabled=s||!d.lama;$('kosong').hidden=tab==='Catatan'||Object.keys(isian).length>0}
+const perintah=(i,f)=>$(i).onclick=()=>{f();aplikasi()};
+if(A){perintah('game',()=>A.game());perintah('daya',()=>info.hidup?A.matikan():A.nyalakan());perintah('perbarui',()=>A.perbarui());perintah('kembali',()=>A.kembali())}
 async function segar(){
- if(sibuk)return;
+ aplikasi();if(sibuk)return;
  let s;try{s=await(await fetch('/status')).json()}catch(e){
-  document.body.className='putus';$('papan').textContent='BOT MATI';$('keadaan').textContent='Bot mati';$('status').textContent='Buka Termux, ketik warungbot, lalu Enter.';$('hitung').textContent='';
+  document.body.className='putus';$('papan').textContent='BOT MATI';$('keadaan').textContent='Bot mati';$('status').textContent=!A?'Buka Termux, ketik warungbot, lalu Enter.':info.sibuk?info.sibuk+'...':info.hidup?'Sedang menyala, tunggu sebentar.':info.pesan||info.kabar||'Pencet Nyalakan bot.';if(A&&info.hidup)$('keadaan').textContent='Bot disiapkan';$('hitung').textContent='';
   for(const c of Object.values(isian))c.disabled=true;return}
  if(sibuk)return;
  if(!Object.keys(isian).length)await bangun();
@@ -106,6 +119,6 @@ $('muat').onclick=()=>{layar=$('pilih').value;titik=null;$('titik').hidden=true;
 $('gbr').onclick=e=>{const g=$('gbr'),k=g.naturalWidth/g.clientWidth;titik=[Math.round(e.offsetX*k),Math.round(e.offsetY*k)];$('titik').style.left=e.offsetX+'px';$('titik').style.top=e.offsetY+'px';$('titik').hidden=false};
 $('simpan').onclick=async()=>{const n=$('nama').value.trim();if(!titik||!n){$('pesan').textContent='Sentuh tombolnya di gambar dan isi namanya dulu.';return}
  $('pesan').textContent=await kirim('/ajari',{layar,nama:n,x:titik[0],y:titik[1]})?'Tersimpan: '+n:'Gagal menyimpan. Pilih ulang layarnya.'};
-if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+if(!A&&'serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 bangun().catch(()=>{}).then(segar);setInterval(()=>{if(!document.hidden)segar()},2000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)segar()});
 </script></body></html>

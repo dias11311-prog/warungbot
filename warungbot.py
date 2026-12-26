@@ -23,6 +23,8 @@ from mesin import Mesin
 import saklar
 
 SINI = os.path.dirname(os.path.abspath(__file__))
+APK = "WARUNGBOT_APK" in os.environ                # jalan di dalam aplikasi, bukan di Termux
+APLIKASI = "WarungBot" if APK else "Termux"
 FOLDER = os.path.expanduser("~/.warungbot")     # setelan & tombol: tidak tersentuh update
 
 
@@ -246,17 +248,18 @@ def main():
         if sys.argv[1:] == ["cek"]:
             return cek(hp)
         if b"uid=0" not in su_id():
-            raise HPError("izin root ditolak. Buka Magisk/KernelSU, izinkan Termux.")
+            raise HPError("izin root ditolak. Buka Magisk/KernelSU, izinkan {}.".format(APLIKASI))
     except HPError as e:
         sys.exit("GAGAL: " + str(e))
     mesin = Mesin(hp, Pembaca(), cfg, FOLDER)
     try:
         panel = buat_panel(mesin, cfg["port"])
     except OSError:
-        sys.exit("WarungBot sepertinya sudah jalan di sesi Termux lain.")
+        sys.exit("WarungBot sudah jalan di Termux. Matikan dulu yang di sana." if APK else
+                 "WarungBot sepertinya sudah jalan di sesi Termux lain.")
     threading.Thread(target=panel.serve_forever, daemon=True).start()
     volume = hp.dengar_volume(mesin.ganti_jalan)
-    mesin.catat("VERSI 19: tampilan panel baru")
+    mesin.catat("VERSI 20: bisa jalan sebagai aplikasi")
     mesin.catat(f"WarungBot jalan. Panel: http://127.0.0.1:{cfg['port']}", True)
     if volume:
         mesin.catat(f"Volume {cfg['tombol_jeda'].title()} 2x cepat = jeda / lanjut")

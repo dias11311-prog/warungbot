@@ -25,7 +25,7 @@ def su(perintah, masukan=None, batas=10):
                            input=masukan, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                            env=LINGKUNGAN, timeout=batas)
     except FileNotFoundError:
-        raise HPError("perintah 'su' tidak ada. HP belum root, atau Termux belum diizinkan.")
+        raise HPError("perintah 'su' tidak ada. HP belum root, atau aplikasi ini belum diizinkan.")
     except subprocess.TimeoutExpired:
         raise HPError("perintah root macet: " + perintah[:40])
     if r.returncode and not r.stdout:

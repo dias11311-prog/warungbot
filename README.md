@@ -1,6 +1,6 @@
 # WarungBot
 
-Melayani pembeli otomatis di Warung Life Simulator. Untuk Android root + Termux, layar 2400x1080.
+Melayani pembeli otomatis di Warung Life Simulator. Untuk Android root, layar 2400x1080. Bisa sebagai aplikasi (APK) atau lewat Termux.
 
 ## Pasang
 
@@ -21,6 +21,18 @@ Volume Atas 2x cepat = jeda / lanjut (ganti lewat `tombol_jeda`: `atas` / `bawah
 Di panel ada saklar per fitur, saklar per minigame, target stok, dan batas energi. Semuanya langsung berlaku dan tetap
 tersimpan setelah update. Yang dimatikan tidak disentuh bot, kamu yang main. Supaya ada ikonnya di layar utama: buka panel
 di Chrome, menu titik tiga, **Tambahkan ke layar utama**. Menyalakan bot dari mati tetap lewat Termux.
+
+## APK
+
+Python dan numpy sudah di dalamnya, jadi Termux tidak dipakai. Butuh Android 8 ke atas, ARM64, root. Setelan dan tombol
+ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalankan dua-duanya bersamaan.
+
+- **Update bot** (tab Catatan) mengambil cabang `main` repo ini. Versi hanya dipasang kalau nomor `VERSI` di `warungbot.py`
+  lebih besar, jadi naikkan nomornya tiap rilis. Versi baru yang gagal jalan dikembalikan sendiri.
+- **Pakai versi lama** ada di tab yang sama, dan di menu saat ikon aplikasi ditahan.
+- Rangkanya (`apk/`) jarang berubah. Kalau bot butuh rangka baru, naikkan `rangka` dan `Paket.RANGKA`, lalu bagikan APK baru
+  yang ditandatangani kunci yang sama. Kunci tidak disimpan di repo.
+- Merakit: lihat baris pertama `apk/bangun.sh`.
 
 ## Kirim rekaman layar
 
