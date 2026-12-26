@@ -21,7 +21,8 @@ class Popup:
 
     def __init__(self, mesin):
         self.m = mesin
-        self.pilih = {"Kasih utang": "utang", "Main!": "minigame", "Saya akan lawan!": "lawan_preman", "Tagih penuh": "tagih_penuh", "Lanjut": None, "Buka Warung": "buka_warung", "Mantap!": None}
+        self.pilih = {"Kasih utang": "utang", "Main!": "minigame", "Saya akan lawan!": "lawan_preman", "Tagih penuh": "tagih_penuh", "Lanjut": None, "Buka Warung": "buka_warung", "Mantap!": None,
+                      "Serahkan pesanan": None}
         self.dana_coba, self.dana_kapan = 0, -1e9
 
     @staticmethod

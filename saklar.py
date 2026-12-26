@@ -9,7 +9,7 @@ FITUR = [
     ("Warung", [
         ("melayani", "Melayani pembeli", "Ketuk barang sesuai kertas pesanan"),
         ("buka_warung", "Buka warung sendiri", "Batas jamnya di tab Angka"),
-        ("restock", "Restock lewat HP", "Belanja kalau ada stok merah"),
+        ("restock", "Restock lewat HP", "Batas stoknya di tab Angka"),
         ("utang", "Kasih utang", "Mati: kamu yang pilih di popupnya"),
         ("utang_dana", "Utang lewat DANA", "Cicil 0% dulu, baru buku utang"),
         ("tagih_penuh", "Tagih utang penuh", "Mati: kamu yang pilih di popupnya"),
@@ -29,9 +29,10 @@ KERJA = [("nasi kotak", "Nasi kotak"), ("sembako", "Bagi sembako"), ("rengginang
          ("panen padi", "Panen padi"), ("laundry", "Laundry"), ("masjid", "Gosok sajadah"), ("wipol", "Pel masjid"),
          ("sunlight", "Cuci piring"), ("telusuri", "Telusuri noda"), ("kebun", "Kebun buah")]
 WARUNG = [("kembalian", "Hitung kembalian"), ("bungkus", "Bungkus rapi"), ("tebak", "Tebak pesanan"),
-          ("adu", "Adu warung, latihan")]
+          ("adu", "Adu warung (latihan)")]
 # (kunci, nama, satuan, paling kecil, paling besar)
 ANGKA = [
+    ("restock_batas", "Belanja kalau stok tinggal", "barang", 1, 30),
     ("restock_jumlah", "Stok yang dituju", "barang", 5, 60),
     ("restock_diskon_kecil", "Saat promo 10%", "barang", 5, 60),
     ("restock_diskon_besar", "Saat promo 15% ke atas", "barang", 5, 60),

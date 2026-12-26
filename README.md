@@ -94,7 +94,7 @@ Paling gampang lewat panel. Untuk yang tidak ada di panel, buat `~/.warungbot/co
 | `tahan_ms` | Lama jari menekan. Naikkan ke 120 kalau ketukan sering tidak masuk |
 | `tunggu_konfirmasi` | Batas menunggu angka naik sebelum ketuk ulang (detik) |
 | `restock` | `false` untuk mematikan belanja otomatis |
-| `restock_batas` | Dianggap tipis kalau stok segini atau kurang (5) |
+| `restock_batas` | Belanja begitu ada barang yang stoknya tinggal segini atau kurang (5) |
 | `restock_jumlah`, `restock_diskon_kecil`, `restock_diskon_besar` | Stok yang dituju (15, promo 10%: 15, promo 15% ke atas: 20) |
 | `restock_maks_persen_uang` | Batas uang sekali belanja (90) |
 | `utang`, `minigame` | `false` untuk tidak menekan popup itu |

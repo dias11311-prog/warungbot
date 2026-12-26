@@ -43,6 +43,7 @@ class Belanja:
         self.m = mesin
         self.lagi = 0.0                 # tidak belanja sebelum waktu ini
         self.diketuk = 0                # barang yang sudah coba ditambahkan di belanja ini
+        self.kurang = True              # masih ada barang di bawah target sesudah keranjang diisi
         self.gagal = 0                  # belanja gagal beruntun
         self.sudah = {}                 # titik rak -> kapan dipesan (menunggu kurir)
         self.tipis = []
@@ -50,17 +51,34 @@ class Belanja:
 
     # ---------- baca ----------
     def menipis(self, a):
-        """Titik rak yang lingkaran stoknya merah."""
-        hasil = []
+        """Titik rak yang stoknya tinggal `restock_batas` atau kurang. Angkanya tak terbaca: yang merah."""
+        hasil, batas = [], min(self.m.cfg["restock_batas"], self.m.cfg["restock_jumlah"] - 1)
         for s in self.m.pembaca.rak(a):
             if s["panel"] == "pulsa":
                 continue                    # pulsa tidak punya stok, tapi kartunya ada yang merah
             r = a[s["y"] - 18:s["y"] + 23, s["x"] + 42:s["x"] + 83].astype(np.int16)
             merah = (r[..., 0] > 170) & (r[..., 1] < 75) & (r[..., 2] < 75)
             pinggir = r.min(2) > 200
-            if merah.mean() > 0.35 and pinggir.mean() > 0.08:
+            n = self.sisa(a, s["x"], s["y"])
+            if n <= batas if n is not None else merah.mean() > 0.35 and pinggir.mean() > 0.08:
                 hasil.append((s["x"], s["y"]))
         return hasil
+
+    def sisa(self, a, x, y):
+        """Angka di lingkaran stok sebuah barang; 0 kalau tertulis HABIS; None kalau tidak yakin."""
+        r = a[y - 20:y + 25, x + 10:x + 83].astype(np.int16)
+        # HABIS: lonjong abu-abu yang lebih lebar dari lingkaran biasa.
+        abu2 = (r.max(2) - r.min(2) < 22) & (r.max(2) > 80) & (r.max(2) < 140)
+        if abu2[4:41, 6:66].mean() > 0.45 and (r[8:37, 8:64].min(2) > 200).mean() > 0.08:
+            return 0
+        r = a[y - 16:y + 21, x + 44:x + 81].astype(np.int16)
+        t, l = np.mgrid[-18:19, -18:19]
+        dalam = t * t + l * l < 17 * 17             # tanpa garis tepi putihnya
+        gelap = (r.max(2) < 70) | (r[..., 0] > 170) & (r[..., 1] < 75) & (r[..., 2] < 75)
+        if gelap[dalam].mean() < 0.35:
+            return None
+        s = self.m.bawaan.angka((r.min(2) > 160) & dalam)
+        return int(s) if s.isdigit() and len(s) < 4 else None
 
     def saldo(self, a):
         """Saldo neobank. Kalau DANA sudah aktif, saldo DANA tertulis di sebelah kanannya."""
@@ -270,12 +288,14 @@ class Belanja:
             self._baca_qty(kartu, beda)
             for k, q in zip(beda, lama):
                 k["diam"] = k.get("diam", 0) + 1 if k["qty"] == q else 0
+        self.kurang |= any(k["stok"] + k["qty"] < k["target"] for k in kartu)
         tambah = [k["qty"] - q for k, q in zip(kartu, awal)]
         return sum(tambah), anggaran - sum(n * k["harga"] for n, k in zip(tambah, kartu)), kartu
 
     def _isi_keranjang(self, a, anggaran):
         """Isi dari atas ke bawah, lalu periksa lagi sambil naik: yang terlewat atau kurang dilengkapi."""
         total = self.diketuk = 0
+        self.kurang = False
         for arah in (1, -1):
             for _ in range(12):
                 n, anggaran, kartu = self._isi_halaman(a, anggaran)
@@ -327,17 +347,24 @@ class Belanja:
 
     def _cari_stok(self, a):
         """Titik ikon STOK di baris bawah. Letaknya berubah menurut versi game dan buka/tutupnya warung."""
-        terbaik = (0.0, None)
-        for n in ("stok", "baru stok"):
-            _, _, t = self.m.bawaan.judul_[n]
+        terbaik = (0.0, (0, 0))
+        # Pertama hanya huruf putihnya yang dibandingkan: di belakangnya pemandangan warung, bisa apa saja.
+        for n in ("stok putih", "stok putih 2", "baru stok", "stok"):
+            putih, t = n.startswith("stok putih"), self.m.bawaan.judul_[n][2]
+            if putih:
+                t = np.clip(t, 185, 240)
             for y in range(940, 1068 - t.shape[0], 14):     # tinggi barisnya pernah berubah antar versi
-                r = abu(a[y:y + t.shape[0] + 14, 1150:2350])
+                r = a[y:y + t.shape[0] + 14, 1150:2350]
+                r = np.clip(r.min(2).astype(np.float32), 185, 240) if putih else abu(r)
                 if r.max() < 200:
                     continue
                 for x0 in range(0, r.shape[1] - t.shape[1], 60):
-                    terbaik = max(terbaik, (cari_teks(r[:, x0:x0 + t.shape[1] + 64], t),
-                                            (1150 + x0 + 32 + t.shape[1] // 2, y + 7 - 60)))
-            if terbaik[0] > 0.9:
+                    q = r[:, x0:x0 + t.shape[1] + 64]
+                    nilai = cari_teks(q, t)
+                    if putih and nilai > 0.4:           # pencarian melompat 2 piksel: coba juga posisi ganjil
+                        nilai = max(nilai, *(cari_teks(q[i:, j:], t) for i, j in ((0, 1), (1, 0), (1, 1))))
+                    terbaik = max(terbaik, (nilai, (1150 + x0 + 32 + t.shape[1] // 2, y + 7 - 60)))
+            if terbaik[0] > 0.8:
                 break
         return terbaik[1] if terbaik[0] > 0.75 else None
 
@@ -402,6 +429,9 @@ class Belanja:
         a = m._frame()
         if a is not None:
             self._ke_atas(a)                            # belanja berikutnya mulai dari atas lagi
+        if not jumlah and not self.kurang:
+            m.catat("belum perlu belanja: yang menipis sudah dikirim")
+            return True
         if not jumlah:
             m.catat("restock batal: uang belum cukup atau tidak ada yang perlu dibeli", True)
             return False
