@@ -283,11 +283,24 @@ class Cuci(Pel):
             return
         if self.cukup(a):
             return
-        # Piringnya terlalu cepat untuk dibidik satu-satu, jadi seluruh jalurnya disapu.
-        d = (0, 45)[self.putaran % 2]
-        m.hp.seret_banyak([(800, 800 - d, 1700, 590 - d, 170), (1700, 720 - d, 800, 560 - d, 170),
-                           (800, 690 - d, 1700, 800 - d, 170)])
-        self.putaran += 1
+        # Piringnya terlalu cepat untuk dibidik satu-satu, jadi seluruh jalurnya disapu bolak-balik.
+        # Layar dibaca selagi mengusap: jeda di antara dua sapuan itu yang dulu meloloskan piring.
+        mulai, usap = m.jam.time(), None
+        try:
+            while m.jalan and m.jam.time() - mulai < 90:
+                d = (0, 31)[self.putaran % 2]
+                self.putaran += 1
+                baru = [(780, y, 1720, y, 200) if i % 2 == 0 else (1720, y, 780, y, 200)
+                        for i, y in enumerate(t - d for t in (715, 591, 839, 653, 777))]
+                if usap is not None:
+                    m.hp.tunggu(usap)
+                usap = m.hp.seret_latar(baru)
+                a = m._frame()
+                if a is None or not self.kenal(a) or self.meter(a) is not None or m._dimatikan(self, a) or self.cukup(a):
+                    return
+        finally:
+            if usap is not None:
+                m.hp.tunggu(usap)
 
 
 class Noda(Lomba):

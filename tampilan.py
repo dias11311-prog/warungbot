@@ -125,5 +125,8 @@ class Jari:
     def seret_banyak(self, garis, *k):
         return self.asli.seret_banyak([(*self._t(g[0], g[1]), *self._t(g[2], g[3]), *g[4:]) for g in garis], *k)
 
+    def seret_latar(self, garis):
+        return self.asli.seret_latar([(*self._t(g[0], g[1]), *self._t(g[2], g[3]), *g[4:]) for g in garis])
+
     def telusuri(self, titik, *k):
         return self.asli.telusuri([(*self._t(p[0], p[1]), *p[2:]) for p in titik], *k)

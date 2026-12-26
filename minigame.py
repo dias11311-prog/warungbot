@@ -263,7 +263,7 @@ class Adu:
 
     def __init__(self, mesin):
         self.m = mesin
-        self.peta = {}
+        self.buntu = None                   # sejak kapan ada barang yang tidak ketemu di rak
 
     def kenal(self, a):
         # Tenda merah di kiri, tenda biru di kanan, dan tombol jeda biru di pojok.
@@ -275,17 +275,53 @@ class Adu:
     def latihan(self, a):
         return int(kuning(potong(a, 840, 187, 1160, 204)).sum()) > 900
 
+    KARTU = np.array((231, 235, 250))       # warna kertas pesanan
+
+    def kartu(self, a):
+        """(kiri, kanan, bawah) kertas pesanan. Lebarnya ikut nama barang, jadi dicari, bukan dihafal."""
+        sama = lambda r: np.abs(r.astype(np.int16) - self.KARTU).max(-1) < 16
+        kolom = sama(a[602:608, 600:1500]).mean(0) > 0.6
+        if not kolom[412]:
+            return None
+        putus = np.flatnonzero(~kolom)
+        x0 = 600 + int(max(putus[putus < 412], default=-1)) + 1
+        x1 = 600 + int(min(putus[putus > 412], default=900))
+        baris = np.flatnonzero(~sama(a[608:1000, x0 + 10:x0 + 22]).all(1))
+        return (x0, x1, 608 + int(baris[0]) if len(baris) else 1000) if x1 - x0 > 300 else None
+
+    def _jumlah(self, k):
+        """Potongan tulisan satu baris -> (potongan nama, (ada, minta)). Angkanya selalu paling kanan."""
+        b = self.m.bawaan
+        huruf = [p for p in k if p[2].shape[0] >= 14 and p[2].sum() >= 20]
+        baca = [b.angka(p[2]) for p in huruf]
+        for i in range(len(huruf) - 2, 0, -1):
+            if baca[i] == "/":
+                ada, minta = baca[i - 1], "".join(baca[i + 1:i + 3])
+                if ada.isdigit() and minta.isdigit() and int(minta):
+                    return huruf[i - 1][0], (int(ada), int(minta))
+        return None, None
+
     def pesanan(self, a):
-        """[{gambar, ikon, jumlah}]"""
+        """[{y, nama, ikon, jumlah}]"""
+        k = self.kartu(a)
+        if k is None:
+            return []
+        kiri, kanan, bawah = k
+        x0 = kiri + 80                      # tulisan nama mulai di sini, ikonnya di kiri
+        tinta = gelap(a[608:bawah, x0:kanan - 30].astype(np.int16))
+        # Jumlah rata kanan. Satu gugus tinggi = satu barang, walaupun namanya sampai dua baris.
+        ada = np.flatnonzero(tinta[:, kanan - 102 - x0:kanan - 60 - x0].sum(1) > 1)
+        gugus = [g for g in np.split(ada, np.flatnonzero(np.diff(ada) > 6) + 1) if 14 <= len(g) <= 34]
+        tengah = [int(g[0] + g[-1]) // 2 for g in gugus]
         hasil = []
-        for y in (531, 576, 621, 666, 711):
-            if potong(a, 690, y - 3, 699, y + 3).min() < 210:
-                break
-            s = self.m.bawaan.angka(gelap(potong(a, 903, y - 18, 972, y + 18)))
-            ada, _, minta = s.partition("/")
-            hasil.append({"y": y, "nama": kotak(gelap(potong(a, 746, y - 18, 899, y + 18))),
-                          "ikon": potong(a, 702, y - 21, 740, y + 21),
-                          "jumlah": (int(ada), int(minta)) if ada.isdigit() and minta.isdigit() else None})
+        for i, c in enumerate(tengah):
+            y0 = (tengah[i - 1] + c) // 2 if i else 0
+            y1 = (tengah[i + 1] + c) // 2 if i + 1 < len(tengah) else min(len(tinta), c + (c - y0 if i else 40))
+            baris = tinta[max(0, c - 22):c + 22]
+            x, jumlah = self._jumlah(potongan(baris))
+            nama = tinta[y0:y1, :max(1, x - 2 if x else kanan - 122 - x0)]
+            y = 608 + c
+            hasil.append({"y": y, "nama": kotak(nama), "ikon": a[y - 25:y + 25, kiri + 27:kiri + 73].astype(np.int16), "jumlah": jumlah})
         return hasil
 
     @staticmethod
@@ -298,25 +334,37 @@ class Adu:
         r = np.where(m[..., None], r, 128)[ys[0]:ys[-1] + 1, xs[0]:xs[-1] + 1]
         return np.stack([ubah_ukuran(r[..., c], 20, 20) for c in range(3)]), len(xs) / len(ys)
 
-    def cari(self, a, baris):
+    def cari(self, a, baris, nekat=False):
         """Titik ketuk barang: gabungan kecocokan tulisan dan gambar."""
-        n, k = baris["nama"], self._ikon(baris["ikon"], np.array((231, 235, 250)))
+        n, k = baris["nama"], self._ikon(baris["ikon"], self.KARTU)
         if n is None:
             return None
+        dua = n.shape[0] > 40               # nama dua baris: hurufnya tidak sejajar dengan di rak, pakai gambarnya
         nilai = []
         for y in self.BARIS:
             for x in self.KOLOM:
                 l = kotak(potong(a, x - 85, y - 11, x + 85, y + 13).min(2) > 175)
                 if l is None:
                     continue
-                w = max(6, round(24 * n.shape[1] / n.shape[0]))
-                beda = abs(np.log(n.shape[1] * l.shape[0] / n.shape[0] / l.shape[1]))
-                s = max(0, mirip(ubah_ukuran(n, 24, w), ubah_ukuran(l, 24, w))) - beda
+                s = 0
+                if not dua:
+                    w = max(6, round(24 * n.shape[1] / n.shape[0]))
+                    beda = abs(np.log(n.shape[1] * l.shape[0] / n.shape[0] / l.shape[1]))
+                    s = max(0, mirip(ubah_ukuran(n, 24, w), ubah_ukuran(l, 24, w))) - beda
+                    if n.shape[1] < l.shape[1]:     # namanya terpotong angka: hurufnya sama besar, bandingkan awalnya
+                        p = kotak(l[:, :n.shape[1]])
+                        if n.shape[1] > 90 and abs(p.shape[0] - n.shape[0]) < 6:
+                            s = max(s, mirip(ubah_ukuran(n, 24, w), ubah_ukuran(p, 24, w)) - 0.1)
                 g = self._ikon(potong(a, x - 78, y - 90, x - 6, y - 15), a[round((y - 24) * 1.2), round((x + 30) * 1.2)].astype(np.int16))
                 i = mirip(k[0], g[0]) - abs(np.log(k[1] / g[1])) if k and g else 0
                 nilai.append((s + i, x, y))
         nilai.sort(reverse=True)
-        if len(nilai) < 2 or nilai[0][0] < 0.9 or nilai[0][0] - nilai[1][0] < 0.25:
+        if len(nilai) < 2:
+            return None
+        # Sudah lama tidak ketemu: ambil yang paling mirip daripada pembelinya pergi.
+        if not nekat and (nilai[0][0] < (0.6 if dua else 0.9) or nilai[0][0] - nilai[1][0] < (0.15 if dua else 0.25)):
+            return None
+        if nilai[0][0] < 0.45:
             return None
         return nilai[0][1] * 1.2, (nilai[0][2] - 42) * 1.2
 
@@ -328,17 +376,19 @@ class Adu:
             return
         m.status = "adu warung" + ("" if self.latihan(a) else " peringkat")
         p = self.pesanan(a)
-        ketuk = 0
+        ketuk, sulit = 0, False
         for b in p:
             if not b["jumlah"] or b["jumlah"][0] >= b["jumlah"][1]:
                 continue
-            t = self.cari(a, b)
+            t = self.cari(a, b, self.buntu is not None and m.jam.time() - self.buntu > 1.2)
             if t is None:
+                sulit = True
                 continue
             for _ in range(b["jumlah"][1] - b["jumlah"][0]):
                 m.hp.ketuk(*t)
                 m.jam.sleep(m.cfg["adu_jeda"])
                 ketuk += 1
             break                           # satu barang, lalu baca ulang: pesanannya bisa sudah ganti
+        self.buntu = (self.buntu or m.jam.time()) if sulit and not ketuk else None
         # Beri waktu angka naik supaya barang tidak kelebihan.
         m.jam.sleep(0.45 if ketuk else 0.1)

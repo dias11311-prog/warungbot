@@ -219,6 +219,12 @@ class HP:
         self._input("; ".join("input swipe " + " ".join(str(int(v)) for v in (*dalam(*g[:2]), *dalam(*g[2:4]), g[4]))
                               for g in garis), 20)
 
+    def seret_latar(self, garis):
+        """seret_banyak di belakang, supaya layar bisa dibaca selagi mengusap. Selesaikan dengan tunggu()."""
+        t = threading.Thread(target=self.seret_banyak, args=(garis,), daemon=True)
+        t.start()
+        return t
+
     def tahan(self, x, y, ms):
         self._input(f"input swipe {int(x)} {int(y)} {int(x)} {int(y)} {int(ms)}")
 

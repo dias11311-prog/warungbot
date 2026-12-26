@@ -38,7 +38,7 @@ input[type=checkbox]:checked{background:#46b13f;border-color:#8be27f}input[type=
 pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto;font:600 13px/1.6 Nunito,sans-serif;padding-bottom:10px;color:#dfe8ff}
 #kosong{margin-top:24px;text-align:center;color:#b9c8ee}#app{display:grid;grid-template-columns:1fr 1fr;margin-top:12px}#app>*{border:0;border-radius:14px;font-weight:800;box-shadow:0 3px 0 #b9a888}button:disabled{opacity:.5}#rangka{padding-bottom:14px}#rangka p{margin-top:8px}
 small.sat{display:inline;margin-left:6px}input:disabled{opacity:.45}.petak label.b:has(input:disabled){border-color:#3a5187}.petak label.b:has(input:disabled) svg{filter:grayscale(1);opacity:.45}.petak label.b:has(input:disabled) span{color:#a9b7d8}.isi.salah{border-color:#ff5a4d;background:#ffe1dd}
-.putus #ganti{display:none}.kartu>*+*{margin-top:12px}.kartu>label.b{margin:0}summary{font-weight:800;color:#ffd34d;cursor:pointer;min-height:44px;line-height:44px}
+.ket{font-size:14px;color:#b9c8ee}#bawaan{margin-bottom:12px}.putus #ganti{display:none}.kartu>*+*{margin-top:12px}.kartu>label.b{margin:0}summary{font-weight:800;color:#ffd34d;cursor:pointer;min-height:44px;line-height:44px}
 .baris{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.baris>*{min-width:0;min-height:46px;border-radius:12px;border:2px solid #ffd34d;background:#fff6e6;color:#4a2b05;padding:0 14px}
 #wadah{position:relative;overflow:auto;border-radius:12px}#gbr{display:block;width:1200px;max-width:none}#titik{position:absolute;width:36px;height:36px;margin:-18px 0 0 -18px;border:3px solid #ff3b5c;pointer-events:none}
 #tombol{list-style:none;padding:0}#tombol li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0}#tombol button{min-height:44px;padding:0 14px;border:0;background:none;color:#ff9b90;font-weight:800}
@@ -86,10 +86,15 @@ async function bangun(){
   c.onchange=async()=>{if(!await kirim('/atur',{kunci:k,nilai:c.checked}))galat(n+' gagal diubah. Coba lagi.')};
   return el('label',{className:'b'},ikon(k.replace('game:','')),el('span',{},n,...(ket?[el('small',{textContent:ket})]:[])),c)})),(LETAK[judul]||'Main')==='Main'));
  kisi.push(bagian('Angka',el('section',{},el('h2',{textContent:'Stok dan energi'}),...d.angka.map(([k,n,sat,a,b])=>{
-  const c=isian[k]=el('input',{className:'isi',id:k,disabled:true,inputMode:a===null?'text':'numeric'});
+  const c=isian[k]=el('input',{className:'isi',id:k,disabled:true,inputMode:a===null?'text':'numeric',maxLength:5});
   c.onchange=async()=>{const v=c.value.trim(),nilai=a===null?v:/^\d+$/.test(v)?+v:null,ok=nilai!==null&&await kirim('/atur',{kunci:k,nilai});
    c.classList.toggle('salah',!ok);if(!ok)galat(a===null?'Tulis jamnya seperti 18.30.':`${n}: isi angka ${a} sampai ${b}.`)};
-  return el('label',{className:'b'},ikon(k.replace('game:','')),el('span',{},n,...(sat?[el('small',{className:'sat',textContent:sat})]:[])),c)}))));
+  // Tersimpan sambil diketik: aplikasi bisa ditutup sebelum kotaknya ditinggalkan.
+  let tunda;c.oninput=()=>{clearTimeout(tunda);const v=c.value.trim();if(a===null?/^([01]?\d|2[0-3])[.:][0-5]\d$/.test(v):/^\d+$/.test(v)&&+v>=a&&+v<=b)tunda=setTimeout(c.onchange,700)};
+  return el('label',{className:'b'},ikon(k.replace('game:','')),el('span',{},n,...(sat?[el('small',{className:'sat',textContent:sat})]:[])),c)}),el('p',{className:'ket',textContent:'Angka tersimpan sendiri dan tetap dipakai sesudah aplikasi ditutup atau bot di-update.'}),
+  el('div',{className:'baris'},el('button',{id:'bawaan',textContent:'Balik ke angka bawaan',onclick:async e=>{const t=e.target;
+   if(!t.dataset.yakin){t.dataset.yakin=1;t.textContent='Pencet lagi kalau yakin';setTimeout(()=>{delete t.dataset.yakin;t.textContent='Balik ke angka bawaan'},4000);return}
+   if(await kirim('/bawaan'))for(const[k]of d.angka)isian[k].classList.remove('salah');else galat('Gagal. Coba lagi.')}})))));
  $('kisi').replaceChildren(...kisi);buka(tab)}
 const A=window.WarungApp;let info=null;
 function aplikasi(){

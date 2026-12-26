@@ -34,10 +34,10 @@ WARUNG = [("kembalian", "Hitung kembalian"), ("bungkus", "Bungkus rapi"), ("teba
 PERINGKAT = ("adu_peringkat", "Adu warung (peringkat)", "Akunmu bisa berisiko")
 # (kunci, nama, satuan, paling kecil, paling besar)
 ANGKA = [
-    ("restock_batas", "Belanja kalau stok tinggal", "barang", 1, 30),
-    ("restock_jumlah", "Stok yang dituju", "barang", 5, 60),
-    ("restock_diskon_kecil", "Saat promo 10%", "barang", 5, 60),
-    ("restock_diskon_besar", "Saat promo 15% ke atas", "barang", 5, 60),
+    ("restock_batas", "Belanja kalau stok tinggal", "barang", 1, 900),
+    ("restock_jumlah", "Stok yang dituju", "barang", 5, 999),
+    ("restock_diskon_kecil", "Saat promo 10%", "barang", 5, 999),
+    ("restock_diskon_besar", "Saat promo 15% ke atas", "barang", 5, 999),
     ("restock_maks_persen_uang", "Uang yang boleh dipakai", "%", 10, 100),
     ("energi_min", "Ngopi atau makan di energi", "%, 0 = mati", 0, 90),
     ("energi_min_kerja", "Tolak kerja di bawah energi", "%", 0, 90),
@@ -59,6 +59,23 @@ def keadaan(cfg):
 def daftar():
     game = lambda isi: [("game:" + k, n, "") for k, n in isi]
     return {"fitur": FITUR + [("Kerja sampingan", game(KERJA)), ("Minigame warung", game(WARUNG) + [PERINGKAT])], "angka": ANGKA}
+
+
+def bawaan(cfg, folder, awal):
+    """Semua angka kembali ke bawaan. Saklar tidak disentuh."""
+    with _kunci:
+        berkas = os.path.join(folder, "config.json")
+        pribadi = {}
+        if os.path.exists(berkas):
+            with open(berkas) as f:
+                pribadi = json.load(f)
+        for k, *_ in ANGKA:
+            pribadi.pop(k, None)
+            cfg[k] = awal[k]
+        with open(berkas + ".baru", "w") as f:
+            json.dump(pribadi, f, indent=1)
+        os.replace(berkas + ".baru", berkas)
+    return "semua angka kembali ke bawaan"
 
 
 def atur(cfg, folder, kunci, nilai):

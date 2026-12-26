@@ -54,6 +54,9 @@ class Mesin:
         self.iklan = Iklan(self)
         self._modul_akhir = None
         self._cek_stok = 0.0
+        self._kabur = None                  # sejak kapan pesanan yang sama tidak terbaca jelas
+        self._diam = [None, 0.0, False]     # [keadaan, sejak, sudah dicatat]: untuk mencatat kenapa bot diam
+        self._cek_luar = 0.0
         self._slot_kosong = set()           # slot yang isinya bukan barang
         self.jeda = cfg["jeda_ketuk"]       # melambat sendiri kalau ada ketukan yang hilang
         try:
@@ -69,6 +72,17 @@ class Mesin:
         print(self.log[-1], flush=True)
         if penting:
             self.hp.notifikasi(teks)
+
+    def _catat_diam(self, a, keadaan, rinci="", detik=8):
+        """Bot tidak mengerjakan apa-apa di keadaan yang sama terus: tulis sebabnya, sekali saja."""
+        kini = self.jam.time()
+        if keadaan != self._diam[0]:
+            self._diam = [keadaan, kini, False]
+        elif not self._diam[2] and kini - self._diam[1] > detik:
+            self._diam[2] = True
+            j = self.harian.jam(a)
+            self.catat(f"bot diam: {keadaan}" + (f" ({rinci})" if rinci else "") +
+                       (", jam game %02d.%02d" % divmod(j, 60) if j is not None else "") + f", terakhir di {self.konteks}")
 
     def ganti_jalan(self):
         self.jalan = not self.jalan
@@ -235,7 +249,21 @@ class Mesin:
                 sebagian = True
                 break
         else:
+            # Sama terus dan tidak juga jelas: kerjakan yang namanya kelihatan, satu ketukan lalu baca lagi.
             self.status = "pesanan belum terbaca jelas"
+            kini, sama = self.jam.time(), self._tanda(pesanan)
+            if self._kabur is None or self._kabur[0] != sama:
+                self._kabur = [sama, mulai, 0]
+            self._catat_diam(layar, self.status, ", ".join(f"{b['nama'] or '?'} {b['jumlah'] or '?'}" for b in pesanan), 4)
+            ragu = [b for b in pesanan if not b["lengkap"] and b["jumlah"] is None and (b["nama"] or b["gambar"] is not None)]
+            if kini - self._kabur[1] < 2.5 or not ragu or self._kabur[2] >= 5:
+                return
+            self._kabur[1:] = [kini, self._kabur[2] + 1]
+            titik = [t for t in (self._slot(b, layar) for b in ragu) if t]
+            if titik:
+                self.catat("jumlahnya tidak terbaca, dicoba satu dulu: " + ", ".join(b["nama"] or "?" for b in ragu))
+                self._ketuk_barang(titik)
+                self.jam.sleep(0.5)
             return
 
         tanda = self._tanda(pesanan)
@@ -317,6 +345,8 @@ class Mesin:
                 if gagal[i] >= self.cfg["maks_ulang"]:
                     gagal[i] = 0
                     macet(i, f"{nama[i]} tidak mau masuk, kemungkinan stok habis")
+                    self.peta.pop(nama[i], None)        # atau raknya sudah berubah: cari ulang letaknya
+                    slot[i] = None
             if any(ada[i] > sebelum[i] for i in siap):
                 # Ada yang masuk dan ada yang hilang = terlalu cepat untuk HP ini.
                 if hilang:
@@ -394,6 +424,15 @@ class Mesin:
             return not self.cfg["lawan_preman"]
         return n in self.cfg["game_mati"] or (isinstance(modul, Lomba) and n != "tebak" and not self.cfg["sampingan"])
 
+    def _warung_di_luar(self, a):
+        """True kalau kertas pesanan kelihatan walaupun layarnya mirip di luar warung. Dicek sesekali."""
+        kini = self.jam.time()
+        if kini - self._cek_luar < 1.5:
+            return False
+        ada = bool(self.pembaca.pesanan(a))
+        self._cek_luar = 0.0 if ada else kini
+        return ada
+
     def _kerjakan(self, modul, a):
         if self._dimatikan(modul, a):
             self.status = "dimatikan di panel, kamu yang main"
@@ -426,7 +465,7 @@ class Mesin:
             return
         # Lagi jalan: warga cuma sebentar di dekat kita, jadi jangan periksa layar lain dulu.
         jalan = self.modul[-1]
-        if self._modul_akhir is None and jalan.lapang(a) and jalan.kenal(a):
+        if self._modul_akhir is None and jalan.lapang(a) and jalan.kenal(a) and not self._warung_di_luar(a):
             self._asing_sejak, self.terakhir, self.konteks = None, a, "luar"
             jalan.kerja(a)
             return
@@ -474,10 +513,17 @@ class Mesin:
             lama = kini - self._asing_sejak[0]
             if lama > 12 and not self._asing_sejak[1]:
                 self._asing_sejak[1] = True
-                self.catat("ada layar yang belum dikenal bot, cek HP", True)
+                j = self.harian.jam(a)
+                self.catat("ada layar yang belum dikenal bot, cek HP" + (", jam game %02d.%02d" % divmod(j, 60) if j else "") +
+                           f", terakhir di {self.konteks}", True)
         else:
             self._asing_sejak = None
             self.status = "menunggu pembeli"
+            if p:
+                self._catat_diam(a, "pesanan terbaca sudah lengkap tapi tidak berganti",
+                                 ", ".join(f"{b['nama'] or '?'} {b['jumlah'] or '?'}" for b in p))
+            else:
+                self._diam = [None, 0.0, False]
             if p == [] and self.jam.time() - self._cek_stok > 3:
                 self._cek_stok = self.jam.time()
                 if self.energi.perlu(a):

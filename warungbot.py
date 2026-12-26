@@ -100,6 +100,9 @@ def buat_panel(mesin, port):
                     mesin.ganti_jalan()
                 elif self.path == "/atur":
                     mesin.catat(saklar.atur(mesin.cfg, FOLDER, str(d["kunci"]), d["nilai"]))
+                elif self.path == "/bawaan":
+                    with open(os.path.join(SINI, "config.json")) as f:
+                        mesin.catat(saklar.bawaan(mesin.cfg, FOLDER, json.load(f)))
                 elif self.path == "/ajari":
                     nama = re.sub(r"[^\w -]", "", str(d["nama"])).strip()[:30]
                     a = layar(str(d["layar"]))
@@ -243,7 +246,7 @@ def main():
     threading.Thread(target=panel.serve_forever, daemon=True).start()
     threading.Thread(target=mesin._buang_tangkapan, daemon=True).start()
     volume = hp.dengar_volume(mesin.ganti_jalan)
-    mesin.catat("VERSI 25: Adu Warung jalan lagi di tampilan baru, gosok sajadah tidak meninggalkan sisa")
+    mesin.catat("VERSI 26: granita di Adu Warung, cuci piring tanpa jeda, mancing belajar dari lemparan, angka stok bebas")
     mesin.catat(f"WarungBot jalan. Panel: http://127.0.0.1:{cfg['port']}", True)
     if volume:
         mesin.catat(f"Volume {cfg['tombol_jeda'].title()} 2x cepat = jeda / lanjut")

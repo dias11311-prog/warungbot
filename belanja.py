@@ -23,7 +23,8 @@ def rencana(kartu, anggaran, cfg):
         k["beli"] = 0
         n = cfg["restock_jumlah"]
         if k["diskon"]:
-            n = cfg["restock_diskon_besar"] if k["diskon"] >= 15 else cfg["restock_diskon_kecil"]
+            # Promo cuma boleh menambah: target biasa yang sudah dinaikkan pemain jangan malah turun.
+            n = max(n, cfg["restock_diskon_besar"] if k["diskon"] >= 15 else cfg["restock_diskon_kecil"])
         k["target"] = min(n, k["maks"])
         if k["stok"] + k["qty"] < k["target"]:
             pilih.append(k)
@@ -130,7 +131,7 @@ class Belanja:
 
     def _stok(self, r):
         """(cocokan stok/maks, jumlah yang sedang dikirim) dari tulisan "Stok 11/100 (+5 dikirim)"."""
-        s = self._baca_kecil(r, r"(\d{1,3})/(100|\d{2})(?=\D|$)")
+        s = self._baca_kecil(r, r"(\d{1,3})/(\d00|\d{2})(?=\D|$)")
         if not s:
             return None, 0
         sisa = s.string[s.end():]
@@ -294,12 +295,13 @@ class Belanja:
         """Isi dari atas ke bawah, lalu periksa lagi sambil naik: yang terlewat atau kurang dilengkapi."""
         total = self.diketuk = 0
         self.kurang = False
+        cukup = max(self.m.cfg[k] for k in ("restock_jumlah", "restock_diskon_kecil", "restock_diskon_besar"))
         for arah in (1, -1):
             for _ in range(12):
                 n, anggaran, kartu = self._isi_halaman(a, anggaran)
                 total += n
                 # Daftar urut dari stok paling sedikit: berhenti begitu semua di halaman ini sudah banyak.
-                if arah > 0 and (not kartu or min(k["asli"] for k in kartu) >= self.m.cfg["restock_diskon_besar"]):
+                if arah > 0 and (not kartu or min(k["asli"] for k in kartu) >= cukup):
                     break
                 b = self._gulung(a, arah)
                 if b is None:

@@ -27,6 +27,11 @@ PETAK_BIDIK = [(560, 800, 370, 1780)]               # airnya saja, selagi mengik
 PETAK_CEPAT = [(383, 438, 780, 1500), (470, 582, 850, 1430)]
 
 
+def waktu_tahan(y):
+    """Lama tahan menurut rekaman lama supaya cincinnya sampai di tinggi `y`."""
+    return float(np.interp(-y, [-y for _, y in TAHAN], [t for t, _ in TAHAN]))
+
+
 class Mancing:
     nama = "mancing"
 
@@ -35,9 +40,12 @@ class Mancing:
         self.berkas = os.path.join(mesin.folder, "pancing2.json")
         try:
             with open(self.berkas) as f:
-                self.gain = min(1.6, max(0.6, float(json.load(f)["gain"])))
+                d = json.load(f)
+                self.gain = min(1.6, max(0.6, float(d["gain"])))
+                self.telat = min(0.4, max(-0.4, float(d.get("telat", 0))))
         except (OSError, ValueError, KeyError, TypeError):
-            self.gain = 1.0
+            self.gain, self.telat = 1.0, 0.0        # telat: dipelajari dari tempat jatuhnya pelampung
+        self.jatuh = None                   # (sasaran, layar sebelum melempar, kapan) selagi pelampungnya belum diukur
         self.gagal = 0
         self.laju, self.tunda, self.lama = 1.0, 0.0, None    # gerak cincin dibanding rekaman lama, dipelajari tiap lemparan
         self.jauh = None                    # sejak kapan semua bulatan di luar jangkauan
@@ -150,15 +158,48 @@ class Mancing:
                 hasil.append((int(p.sum()), (440 + (x + w / 2) * k) / S, (588 + (y + h / 2) * k) / S))
         return [(x, y) for _, x, y in sorted(hasil, reverse=True)]
 
+    def _simpan(self):
+        with open(self.berkas, "w") as f:
+            json.dump({"gain": self.gain, "telat": self.telat}, f)
+
     @staticmethod
-    def bulatan(a):
+    def pelampung(a, awal):
+        """Titik pelampung merah di air sesudah dilempar, skala 1600x720. None kalau tidak yakin."""
+        p, q = a[580:800, 370:1780].astype(np.int16), awal[580:800, 370:1780].astype(np.int16)
+        merah = lambda r: (r[..., 0] > 150) & (r[..., 0] > 2.2 * r[..., 1]) & (r[..., 0] > 2.2 * r[..., 2])
+        calon = [(int(k.sum()), x + k.shape[1] / 2, y + k.shape[0]) for x, y, k in potongan(merah(p) & ~merah(q))
+                 if 6 <= k.shape[1] <= 40 and 4 <= k.shape[0] <= 40 and k.mean() > 0.45]
+        if len(calon) != 1:
+            return None                     # tidak ada, atau ada benda merah lain: jangan menebak
+        return (370 + calon[0][1]) / S, (580 + calon[0][2]) / S
+
+    def ukur_jatuh(self, a):
+        """Bandingkan tempat jatuhnya pelampung dengan sasaran, supaya lemparan berikutnya lebih pas."""
+        ikan, awal, kapan = self.jatuh
+        if self.m.jam.time() - kapan > 4:
+            self.jatuh = None
+            return
+        p = self.pelampung(a, awal)
+        if p is None:
+            return
+        self.jatuh = None
+        dx, dy = p[0] - ikan[0], p[1] - ikan[1]
+        self.m.catat(f"pelampung jatuh {abs(dx):.0f} px ke {'kanan' if dx > 0 else 'kiri'}, "
+                     f"{abs(dy):.0f} px terlalu {'dekat' if dy > 0 else 'jauh'}")
+        if abs(dx) > 160 or abs(dy) > 110 or not 415 < p[1] < 566:
+            return                          # terlalu jauh untuk kesalahan bidik biasa
+        self.telat = min(0.4, max(-0.4, self.telat + 0.6 * self.laju * (waktu_tahan(ikan[1]) - waktu_tahan(p[1]))))
+        self._simpan()
+
+    @staticmethod
+    def bulatan(a, petak=(360, 580, 1780, 900)):
         """Bulatan ikan di tampilan baru: (gelap, istimewa), masing-masing [(x, y)] skala 1600x720.
 
         Semua bulatan sama besar, jadi dicari lewat bentuknya: piringan rata dikelilingi air (pelampung merah-putih tidak rata). Kemiripannya
         tidak tergantung siang atau malam. Yang istimewa condong ke kuning/emas atau pink dibanding airnya.
         """
-        k, x0, y0 = 4, 360, 580
-        b = a[y0:900, x0:1780].astype(np.float32)
+        k, (x0, y0, x1, y1) = 4, petak
+        b = a[y0:y1, x0:x1].astype(np.float32)
         t, l = b.shape[0] // k, b.shape[1] // k
         b = b[:t * k, :l * k].reshape(t, k, l, k, 3).mean((1, 3))
         yy, xx = np.mgrid[-9:10, -9:10]
@@ -166,11 +207,11 @@ class Mancing:
         dalam, luar = jarak < 4.6, (jarak > 6.3) & (jarak < 9)
         titik = [(y, x, True) for y, x in np.argwhere(dalam)] + [(y, x, False) for y, x in np.argwhere(luar)]
         n1, n2 = int(dalam.sum()), int(luar.sum())
-        # Isi: r, g, b, terang; dan kuadratnya, supaya kemiripan bentuk bisa dihitung untuk semua letak sekaligus.
-        isi = np.concatenate([b, b.mean(2, keepdims=True)], 2)
+        # Isi: r, g, b, terang, hangat (merah dikurang biru); dan kuadratnya, supaya kemiripan bentuk bisa dihitung untuk semua letak sekaligus.
+        isi = np.concatenate([b, b.mean(2, keepdims=True), b[..., :1] - b[..., 2:]], 2)
         h, w = t - 18, l - 18
-        s1, s2 = np.zeros((h, w, 4), np.float32), np.zeros((h, w, 4), np.float32)
-        q, q1 = np.zeros((h, w, 4), np.float32), np.zeros((h, w, 4), np.float32)
+        s1, s2 = np.zeros((h, w, 5), np.float32), np.zeros((h, w, 5), np.float32)
+        q, q1 = np.zeros((h, w, 5), np.float32), np.zeros((h, w, 5), np.float32)
         for y, x, d in titik:
             v = isi[y:y + h, x:x + w]
             if d:
@@ -187,6 +228,10 @@ class Mancing:
         gelap = np.where(rata & (beda[..., 3] < -7), -mirip[..., 3], 0)
         kuning, pink = beda[..., 0] - beda[..., 2], beda[..., 0] - beda[..., 1]
         langka = np.where(rata & (beda[..., 0] > 25) & (np.maximum(kuning, pink) > 30), mirip[..., 0], 0)
+        # Bayangan ikan dewa keemasan, bukan hitam (kata pemain). Emas tua bisa lebih gelap dari airnya:
+        # yang dilihat isinya hangat, sedangkan bayangan biasa cuma airnya yang digelapkan.
+        hangat = rata & (s1[..., 4] / n1 > 14) & (beda[..., 4] > 26)
+        langka = np.maximum(langka, np.where(hangat, mirip[..., 4], 0))
         cy, cx = np.mgrid[:h, :w]
         langka[(y0 + (cy + 9.5) * k > 745) & (np.abs(x0 + (cx + 9.5) * k - 1200) < 400)] = 0   # warna kulit tangan
 
@@ -237,13 +282,13 @@ class Mancing:
         False kalau Android-nya tidak bisa menahan sambil membaca layar.
         """
         m, jam = self.m, self.m.jam
-        waktu = lambda y: float(np.interp(-y, [-y for _, y in TAHAN], [t for t, _ in TAHAN]))
+        waktu = waktu_tahan
         mulai = jam.time()
         if not m.hp.mulai_tahan(x * S, 560 * S):
             return False
         telat = min(0.15, (jam.time() - mulai) * 0.6)       # perintah sampai ke game terlambat segini
         mulai += telat
-        lepas, jejak, laju = mulai + self.tunda + self.laju * t, [], self.laju
+        lepas, jejak, laju = mulai + self.tunda + self.laju * t + self.telat, [], self.laju
         try:
             while jam.time() - mulai < 2.5:
                 t1 = jam.time()
@@ -258,7 +303,8 @@ class Mancing:
                     jejak.append((saat, waktu(c[1])))
                     if len(jejak) > 1 and jejak[-1][1] - jejak[0][1] > 0.12:
                         laju = min(2.0, max(0.5, (saat - jejak[0][0]) / (jejak[-1][1] - jejak[0][1])))
-                    lepas = saat + laju * (waktu(ikan[1]) - waktu(c[1]))
+                    ikan = self.ikuti(b, ikan, c)
+                    lepas = saat + laju * (waktu(ikan[1]) - waktu(c[1])) + self.telat
                     skala = (Y_DEKAT - CAKRAWALA) / (c[1] - CAKRAWALA)
                     asli = (c[0] - POROS_X) * skala         # arah cincin, diukur di garis terdekat
                     if abs(x - POROS_X) > 60 and 0.4 < asli / (x - POROS_X) < 2.5:
@@ -276,11 +322,21 @@ class Mancing:
         if jejak:
             self.laju, self.lama = laju, lama
             self.tunda = min(0.4, max(-0.2, jejak[-1][0] - laju * jejak[-1][1] - mulai))
-            with open(self.berkas, "w") as f:
-                json.dump({"gain": self.gain}, f)
+            self._simpan()
         else:
             m.catat("cincin bidik tidak kelihatan, lemparan pakai hitungan")
+        if m.hp.baru:
+            self.jatuh = ikan, a, jam.time()
         return True
+
+    def ikuti(self, b, ikan, c):
+        """Bulatannya bisa bergeser selagi membidik: pakai letak terbarunya, selama cincin belum menutupinya."""
+        x, y = int(ikan[0] * S), int(ikan[1] * S)
+        petak = max(370, x - 84), max(560, y - 70), min(1780, x + 84), min(800, y + 70)
+        if not self.m.hp.baru or abs(c[1] - ikan[1]) < 34 or petak[3] - petak[1] < 100 or petak[2] - petak[0] < 100:
+            return ikan
+        dekat = [p for q in self.bulatan(b, petak) for p in q if abs(p[0] - ikan[0]) < 26 and abs(p[1] - ikan[1]) < 16]
+        return min(dekat, key=lambda p: abs(p[0] - ikan[0]) + abs(p[1] - ikan[1])) if dekat else ikan
 
     def lempar(self, a):
         m, cfg = self.m, self.m.cfg
@@ -325,8 +381,7 @@ class Mancing:
             g = asli / (x - POROS_X)
             if 0.2 < g < 4:
                 self.gain = 0.5 * self.gain + 0.5 * g
-                with open(self.berkas, "w") as f:
-                    json.dump({"gain": self.gain}, f)
+                self._simpan()
 
     def tarik(self, a, waktu):
         m = self.m
@@ -351,6 +406,12 @@ class Mancing:
             if a is None or not self.kenal(a):
                 return
             f = self.fase(a)
+            if self.jatuh and f != "tunggu":
+                self.jatuh = None
+            elif self.jatuh and waktu - self.jatuh[2] > 1.2:
+                self.ukur_jatuh(a)
+            if cepat and not self.jatuh:
+                cepat = PETAK_CEPAT
             if f == "ketuk":
                 m.hp.ketuk(1200, 850)       # ikan langka lepas dalam sepersekian detik: ketuk dulu, sisanya nanti
             elif f == "tarik":
@@ -366,7 +427,7 @@ class Mancing:
                     return
                 if self.lempar(a) is False:
                     return
-                cepat = PETAK_CEPAT
+                cepat = PETAK_CEPAT + PETAK_BIDIK * bool(self.jatuh)
                 self.gagal += 1
                 sudah_lempar = True
                 m.jam.sleep(0.8)
