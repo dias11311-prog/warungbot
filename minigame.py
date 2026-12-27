@@ -440,8 +440,9 @@ class Qris:
         a, b = ubah_ukuran(a, 24, w), np.pad(ubah_ukuran(b, 24, w), ((1, 1), (3, 3)))
         # Per potongan selebar satu huruf, supaya satu huruf yang beda pun ketahuan.
         nilai = [max(mirip(a[:, x:x + 16], b[dy:dy + 24, x + dx:x + dx + 16]) for dy in range(3) for dx in range(7))
-                 for x in range(0, w, 16)]
-        return min(nilai) > 0.4 and float(np.mean(nilai)) > 0.65
+                 for x in range(0, w - 15, 8)]
+        # Bukti palsu bisa cuma beda satu huruf ("UCENG" jadi "UCANG", nilainya 0.57). Yang asli dan diam 0.7 ke atas.
+        return min(nilai) > 0.68
 
     def periksa(self, a, s):
         """True terima, False tolak, None kalau ada yang belum terbaca."""
@@ -482,7 +483,7 @@ class Qris:
                 m.catat("struk QRIS tidak terbaca jelas, ditolak")
             if not sah:                     # struk yang baru muncul masih bergerak: pastikan dulu
                 self.tolak = self.tolak or kini
-                if kini - self.tolak < 0.4:
+                if kini - self.tolak < 0.6:
                     m.jam.sleep(0.05)
                     return
             self.tolak = None

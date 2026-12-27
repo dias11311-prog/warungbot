@@ -487,3 +487,218 @@ class StokKurang:
             m.hp.ketuk(self.titik[0] - 304, self.titik[1])
             m.belanja.tunda_buka = kini + 20
             m.jam.sleep(0.8)
+
+
+class Harga:
+    """Harga jual disamakan dengan harga pasaran/disarankan, lewat aplikasi Harga Jual di HP dalam game.
+
+    Label harga di rak hijau = lebih murah, oranye = lebih mahal dari pasaran. Koordinat layar asli.
+    """
+    IKON_HP, APLIKASI, TUTUP = (182, 960), (1260, 498), (1370, 997)
+    LAMA = 40                               # paling lama membuka HP; sisanya dilanjutkan di sepi berikutnya
+
+    def __init__(self, mesin):
+        self.m = mesin
+        self.lagi, self.gagal = 0.0, 0
+
+    def salah(self, a):
+        """Banyaknya barang di rak yang label harganya hijau atau oranye."""
+        n = 0
+        for s in self.m.pembaca.rak(a):
+            if s["panel"] == "pulsa":
+                continue
+            r, g, b = np.moveaxis(a[s["y"] + 28:s["y"] + 48, s["x"] - 86:s["x"] - 26].astype(np.int16), 2, 0)
+            hijau = (g - r > 50) & (g - b > 35) & (g > 100) & (g < 175)
+            oranye = (r - g > 65) & (g - b > 35) & (r > 150) & (r < 235)
+            n += bool(max(hijau.mean(), oranye.mean()) > 0.25)
+        return n
+
+    def perlu(self, a):
+        return self.m.cfg["harga"] and self.m.jam.time() >= self.lagi and self.salah(a) > 0
+
+    def _di_harga(self, a):
+        return self.m.bawaan.ada_judul(a, "harga jual")
+
+    def _hp_terbuka(self, a):
+        return self.m.bawaan.ada_judul(a, "tutup hp")
+
+    def baris(self, a):
+        """Barang yang kotaknya terlihat utuh: [{y, harga, acuan}]. Yang tidak yakin terbaca: None."""
+        k = a[200:946, 1410].astype(np.int16)
+        ys = np.flatnonzero((k[:, 0] > 235) & (np.abs(k[:, 1] - 208) < 16) & (k[:, 2] < 110)) + 200
+        hasil = []
+        for q in np.split(ys, np.flatnonzero(np.diff(ys) > 3) + 1) if len(ys) else []:
+            y0, y1 = int(q[0]), int(q[-1])
+            if y1 - y0 < 80 or y0 < 212 or y1 > 934:
+                continue
+            c = (y0 + y1) // 2
+            harga = self._rp(a[c - 17:c + 20, 1282:1396].min(2))
+            acuan = self._acuan(a[y0 - 2:y1 + 3, 998:1226].max(2))
+            # Salah baca satu angka saja bikin harga ngawur: yang jauh dari harga sekarang tidak dipercaya.
+            if harga is None or acuan is None or not 0.5 < harga / acuan < 2:
+                harga = acuan = None
+            hasil.append({"y": (y0 + y1) // 2, "harga": harga, "acuan": acuan})
+        return hasil
+
+    def _acuan(self, r):
+        """Harga di baris "Disarankan Rp3.500" atau "Pasaran Rp3.300": tulisan ber-Rp pertama, sebelum "Untung"."""
+        dapat = []
+        tepi = np.flatnonzero(np.diff(np.concatenate(([0], (r > 105).any(1), [0]))))
+        for y0, y1 in zip(tepi[::2], tepi[1::2]):
+            if y1 - y0 < 11:
+                continue
+            t = r[max(0, y0 - 1):y1 + 1]
+            x = np.flatnonzero((t > 90).any(0))
+            for kata in np.split(x, np.flatnonzero(np.diff(x) > 5) + 1):
+                n = self._rp(t[:, max(0, kata[0] - 1):kata[-1] + 2])
+                if n:
+                    dapat.append(n)
+                    break
+        # Dua-duanya harus terbaca (acuan dan untung), supaya untung tidak pernah dikira acuan.
+        return dapat[0] if len(dapat) >= 2 and dapat[0] >= 100 else None
+
+    def _rp(self, t):
+        """Potongan "Rp3.500" (terang) -> 3500. Kata lain atau meragukan -> None.
+
+        Huruf p sering menempel ke angka pertama, tergantung ambangnya: dicoba beberapa, diambil suara terbanyak.
+        """
+        t = t.astype(np.float32)
+        dasar, puncak = float(np.median(t)), float(np.percentile(t, 99))
+        dasar = min(dasar, float(np.percentile(t, 25)))
+        suara = {}
+        for bagian in (0.4, 0.5, 0.6, 0.7, 0.8):
+            k = [p for p in potongan(t > dasar + bagian * (puncak - dasar)) if p[2].sum() >= 8]
+            k = [p for p in k if p[2].shape[0] >= 8]
+            if not 4 <= len(k) <= 9:
+                continue
+            alas = [y + p.shape[0] for _, y, p in k]
+            h = k[1][2].shape
+            # Huruf kedua "p": kakinya turun melewati yang lain, dan tidak lebih lebar dari satu huruf.
+            if alas[1] < max(alas[0], *alas[2:]) + 2 or h[1] > h[0] * 0.95:
+                continue
+            s = ""
+            for _, _, p in k[2:]:
+                c, skor, _ = self.m.bawaan.pembaca._paling_mirip(p, self.m.bawaan.pembaca.angka, 0.45)
+                s += c if c and skor >= 0.6 else "?"
+            if s.isdigit() and int(s) % 50 == 0 and s[0] != "0":
+                suara[int(s)] = suara.get(int(s), 0) + 1
+        urut = sorted(suara, key=suara.get, reverse=True)
+        return urut[0] if urut and (len(urut) == 1 or suara[urut[0]] > suara[urut[1]]) else None
+
+    def _baris_diam(self):
+        """Baris sesudah angkanya berhenti berubah, atau []."""
+        lama = None
+        for _ in range(6):
+            a = self.m._frame()
+            if a is None or not self._di_harga(a):
+                return []
+            kini = self.baris(a)
+            if kini == lama:
+                break
+            lama = kini
+            self.m.jam.sleep(0.15)
+        return kini
+
+    def _samakan(self, b):
+        """Ketuk - atau + sampai sama dengan acuan. True kalau hasilnya pas."""
+        m, langkah, diam = self.m, None, 0
+        awal = b["harga"]
+        for _ in range(8):
+            beda = b["acuan"] - b["harga"]
+            if not beda:
+                m.catat(f"harga jual Rp{awal} jadi Rp{b['harga']}")
+                return True
+            if langkah and abs(beda) * 2 <= langkah:
+                return False                # langkah tombolnya tidak bisa lebih dekat lagi
+            # Satu ketukan dulu untuk tahu besar langkahnya.
+            n = min(20, max(1, abs(beda) // langkah)) if langkah else 1
+            for _ in range(n):
+                m.hp.ketuk(1425 if beda > 0 else 1254, b["y"])
+                m.jam.sleep(0.12)
+            m.jam.sleep(0.25)
+            # Tinggi kartunya ikut berubah begitu tulisan "lebih murah" hilang, jadi barisnya bisa bergeser.
+            baru = [q for q in self._baris_diam() if q["acuan"] == b["acuan"] and abs(q["y"] - b["y"]) < 90]
+            if not baru:
+                return False
+            baru.sort(key=lambda q: abs(q["y"] - b["y"]))
+            geser = abs(baru[0]["harga"] - b["harga"])
+            if geser:
+                langkah = geser // n if langkah is None else langkah
+            else:
+                diam += 1
+                if diam >= 2:
+                    return False
+            b = baru[0]
+        return False
+
+    def _gulung(self, a, arah):
+        """1 = ke bawah, -1 = ke atas. Frame barunya, atau None kalau sudah mentok."""
+        y = (860, 420) if arah > 0 else (330, 900)
+        self.m.hp.seret(1090, y[0], 1090, y[1], 600 if arah > 0 else 200)
+        r = lambda f: f[215:930:7, 940:1460:7].astype(np.int16)
+        b = None
+        for _ in range(7):
+            self.m.jam.sleep(0.2)
+            c = self.m._frame()
+            if c is None or not self._di_harga(c):
+                return None
+            if b is not None and np.abs(r(b) - r(c)).mean() < 1:
+                break
+            b = c
+        return None if np.abs(r(c) - r(a)).mean() < 2 else c
+
+    def _buka(self):
+        m, tunggu = self.m, self.m.belanja._tunggu
+        m.hp.ketuk(*self.IKON_HP)
+        a = tunggu(self._hp_terbuka, 4)
+        if a is None:
+            return False
+        if self._di_harga(a):
+            return True
+        m.jam.sleep(0.4)                    # HP-nya masih bergerak naik
+        m.hp.ketuk(*self.APLIKASI)
+        return tunggu(self._di_harga, 4) is not None
+
+    def kerja(self, jumlah):
+        m, mulai, pas = self.m, self.m.jam.time(), 0
+        m.status = "menyamakan harga jual"
+        m.catat(f"{jumlah} harga tidak sama dengan pasaran, buka Harga Jual")
+        terbuka = False
+        try:
+            terbuka = self._buka()
+            if terbuka:
+                pas = self._semua(jumlah, mulai + self.LAMA)
+        finally:
+            for _ in range(5):
+                a = m._frame()
+                if a is None or not self._hp_terbuka(a):
+                    break
+                m.hp.ketuk(*self.TUTUP)
+                m.jam.sleep(0.7)
+            self.gagal = 0 if pas else self.gagal + 1
+            self.lagi = m.jam.time() + (20 if pas else min(900, 60 * 2 ** self.gagal))
+            if not pas:
+                m.catat("harga jual belum bisa disamakan" if terbuka else "aplikasi Harga Jual tidak terbuka")
+
+    def _semua(self, jumlah, batas):
+        m, pas = self.m, 0
+        a = m._frame()
+        for _ in range(8):                  # daftar mulai dari paling atas
+            b = self._gulung(a, -1) if a is not None else None
+            if b is None:
+                break
+            a = b
+        for _ in range(16):
+            coba = {}
+            while m.jalan and m.jam.time() < batas:
+                b = next((b for b in self._baris_diam() if b["harga"] != b["acuan"] and coba.get(b["acuan"], 0) < 4), None)
+                if b is None:
+                    break
+                coba[b["acuan"]] = coba.get(b["acuan"], 0) + 1
+                pas += self._samakan(b)
+            if pas >= jumlah or not m.jalan or m.jam.time() >= batas:
+                break
+            a = m._frame()
+            if a is None or self._gulung(a, 1) is None:
+                break
+        return pas

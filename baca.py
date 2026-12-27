@@ -236,10 +236,12 @@ class Pembaca:
         hijau = (h - r > 15) & (beda > 120)
         jingga = (r - h > 45) & (r > 130) & (beda > 90)
         kiri, kanan = [], []
+        # Jarak ikon ke tulisan beda-beda antar kertas: diukur, bukan dihafal.
+        awal = self._awal_tulisan(beda, 52, 92, KIRI_NAMA), self._awal_tulisan(beda, l // 2 + 40, l // 2 + 82, l // 2 + 66)
         for y0, y1 in zip(batas, batas[1:]):
             if y1 - y0 < 36:
                 continue
-            for hasil, x0, x1 in ((kiri, 60, l // 2 + 5), (kanan, l // 2 + 50, l - 7)):
+            for hasil, x0, x1 in ((kiri, awal[0] - 16, l // 2 + 5), (kanan, awal[1] - 16, l - 7)):
                 s = slice(y0 + 4, y1 - 2)
                 b = self._sel(beda[s, x0:x1], jingga[s, x0:x1], hijau[s, x0:x1], 16)
                 if b:
@@ -340,17 +342,20 @@ class Pembaca:
                     hasil[i]["nama"] = nama
         return hasil
 
+    def _awal_nama(self, beda):
+        return self._awal_tulisan(beda, 52, 92, KIRI_NAMA)
+
     @staticmethod
-    def _awal_nama(beda):
-        """Kolom tempat nama mulai. Kertas yang barangnya banyak ikonnya lebih mepet ke kiri."""
-        kosong = ~(beda[TINGGI_JUDUL:, 52:92] > 150).any(0)
-        terbaik, sejak = (0, KIRI_NAMA), None
+    def _awal_tulisan(beda, x0, x1, biasa):
+        """Kolom tempat tulisan mulai: ujung celah kosong terlebar antara ikon dan tulisan."""
+        kosong = ~(beda[TINGGI_JUDUL:, x0:x1] > 150).any(0)
+        terbaik, sejak = (0, biasa), None
         for x, k in enumerate([*kosong, False]):
             if k and sejak is None:
                 sejak = x
             elif not k and sejak is not None:
-                terbaik, sejak = max(terbaik, (x - sejak, 52 + x)), None
-        return terbaik[1] - 2 if terbaik[0] >= 5 else KIRI_NAMA
+                terbaik, sejak = max(terbaik, (x - sejak, x0 + x)), None
+        return terbaik[1] - 2 if terbaik[0] >= 5 else biasa
 
     @staticmethod
     def _tulisan(a, ambang):

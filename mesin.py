@@ -9,7 +9,7 @@ import numpy as np
 
 from angkut import Angkut
 from baca import LEBAR, TINGGI
-from belanja import Belanja, StokKurang
+from belanja import Belanja, Harga, StokKurang
 from harian import Harian
 from hp import HPError
 from iklan import Iklan, Promosi
@@ -47,6 +47,7 @@ class Mesin:
         self._asli = None                   # gambar layar sebelum dikembalikan ke letak lama
         self.konteks = None                 # layar terakhir yang dikenal: "warung", "luar", "mancing", "kerja"
         self.belanja = Belanja(self)
+        self.harga = Harga(self)
         self.harian = Harian(self)
         self.modul = [Popup(self), Kembalian(self), Bungkus(self), Adu(self), Mancing(self),
                       Pilih(self), Pel(self), Gosok(self), Kebun(self), Cuci(self), Noda(self), Packing(self), Antar(self), Angkut(self), Rengginang(self),
@@ -550,6 +551,9 @@ class Mesin:
                     return
                 if self.belanja.perlu(a):
                     self.belanja.kerja()
+                    return
+                if self.harga.perlu(a):
+                    self.harga.kerja(self.harga.salah(a))
                     return
                 if self._hafalkan_rak(a):
                     return

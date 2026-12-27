@@ -10,6 +10,8 @@ FITUR = [
         ("melayani", "Melayani pembeli", "Ketuk barang sesuai kertas pesanan"),
         ("buka_warung", "Buka warung sendiri", "Batas jamnya di tab Angka"),
         ("borongan", "Terima borongan", "Pesanan borongan langsung diterima"),
+        ("harga", "Samakan harga jual", "Label hijau atau oranye disamakan dengan harga pasaran"),
+        ("bayar_sewa", "Bayar sewa kios", "Tagihan sewa langsung dibayar"),
         ("promosi", "Promosi warung", "Tonton iklannya kalau promosi mati"),
         ("restock", "Restock lewat HP", "Batas stoknya di tab Angka"),
         ("utang", "Kasih utang", "Mati: kamu yang pilih di popupnya"),

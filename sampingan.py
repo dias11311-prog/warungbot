@@ -623,7 +623,8 @@ class Selipan:
 
     def __init__(self, mesin):
         self.m = mesin
-        self.kabar = -1e9
+        self.kabar = self.sewa_kapan = -1e9
+        self.sewa_coba = 0
 
     def kenal(self, a):
         b = self.m.bawaan
@@ -639,7 +640,7 @@ class Selipan:
         if not self.hasil:
             p = b.cari_judul(a, "bayar nanti", 20, 60)
             if p:
-                self.hasil = ("sewa kios ditagih, dipilih bayar nanti (tanpa denda)", p)
+                self.hasil = ("sewa kios ditagih", p)
         return self.hasil is not None
 
     def kerja(self, a):
@@ -652,9 +653,37 @@ class Selipan:
             self.m.status = "upah: kamu yang pilih"
             self.m.jam.sleep(0.5)
             return
-        self.m.catat(self.hasil[0], "sewa" in self.hasil[0])
+        if self.hasil[0] == "sewa kios ditagih":
+            return self.sewa(a, *self.hasil[1])
+        self.m.catat(self.hasil[0])
         self.m.hp.ketuk(*self.hasil[1])
         self.m.jam.sleep(0.7)
+
+    def sewa(self, a, x, y):
+        """Langsung dibayar. Kalau dua kali ditekan popupnya tetap ada (uang kurang), baru bayar nanti."""
+        m = self.m
+        if not m.cfg["bayar_sewa"]:
+            m.status = "sewa kios: kamu yang pilih"
+            m.jam.sleep(0.5)
+            return
+        if m.jam.time() - self.sewa_kapan > 30:
+            self.sewa_coba = 0
+        # Tombol bayarnya kuning, sekolom dengan "Bayar nanti".
+        k = [q for q in m.bawaan.kotak_kuning(a) if q[2] - q[0] > 200 and q[0] < x < q[2] and q[3] < y]
+        self.sewa_kapan = m.jam.time()
+        if not k or self.sewa_coba >= 2:
+            m.catat("sewa kios belum bisa dibayar (uang kurang atau tombolnya tidak ketemu), dipilih bayar nanti", True)
+            m.hp.ketuk(x, y)
+            m.jam.sleep(0.7)
+            return
+        self.sewa_coba += 1
+        q = max(k, key=lambda q: q[3])
+        m.catat("sewa kios ditagih, dibayar sekarang", True)
+        m.hp.ketuk((q[0] + q[2]) // 2, (q[1] + q[3]) // 2)
+        b = m.belanja._tunggu(lambda b: m.bawaan.tombol(b, ["Ya, bayar"]), 2)
+        if b is not None:
+            m.hp.ketuk(*m.bawaan.tombol(b, ["Ya, bayar"])["Ya, bayar"])
+            m.jam.sleep(0.7)
 
 
 class Obrolan:

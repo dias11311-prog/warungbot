@@ -56,6 +56,8 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
 - Adu Laris mode peringkat. Bawaannya mati: saklarnya di tab Main, kecepatan kliknya di tab Angka. Mode latihan kamu yang main.
 - Cek QRIS: menyeret HP pembeli ke kode QR, lalu menolak bukti yang gagal, beda nominal, beda nama toko, atau bukan hari ini.
 - Pesanan borongan langsung diterima (bisa dimatikan di panel).
+- Harga jual: label rak yang hijau (kemurahan) atau oranye (kemahalan) disamakan dengan harga pasaran atau disarankan,
+  lewat HP > Harga Jual, saat warung sepi.
 - Popup "Stok belum cukup": bot belanja lewat HP, lalu menunggu kurir.
 - Kerja sampingan: nasi kotak, bikin rengginang, bagi sembako, gosok sajadah, pel Wipol, cuci piring, telusuri noda, packing pesanan, antar pesanan, angkut material, laundry Mba Giska, panen padi, dan kebun buah.
   Panen padi: yang kuning disabet, garisnya diputus di padi hijau (-1). Kebun: berhenti sendiri kalau tasnya penuh.
@@ -70,7 +72,7 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
   lalu X aslinya dipencet. Kalau terlempar ke Play Store, bot pencet kembali. X palsu yang digambar di dalam
   iklan dilewati. Tanda skip (segitiga + garis, kadang bertulisan "Buka toko") juga dipencet, di kiri maupun
   kanan. Satu-satunya iklan yang dimulai bot adalah Promosi Warung, kalau tombolnya bertulisan PROMOSI (sebelum jam 15.00). Bot tidak memencet "Instal". X yang bentuknya belum dikenal disimpan sebagai `iklan-tanpa-x`.
-- Sewa kios: pilih bayar nanti (tanpa denda) lalu kirim notifikasi.
+- Sewa kios: langsung dibayar. Kalau uangnya kurang, baru pilih bayar nanti (tanpa denda) lalu kirim notifikasi.
 - Energi 38% ke bawah selagi di warung: ngopi, lalu makan mi rebus.
 - Tombol **Buka Warung** ditekan sendiri saat sudah jam buka.
 - Mancing. Bulatan emas/kuning/pink di air diincar duluan, kalau tidak ada baru bayangan hitam.
@@ -107,6 +109,8 @@ Paling gampang lewat panel. Untuk yang tidak ada di panel, buat `~/.warungbot/co
 | `adu_peringkat` | `true` supaya bot juga main di mode peringkat |
 | `adu_jeda` | Jeda antar ketukan di Adu Laris peringkat, 0.05 sampai 5 detik (bawaan 0.35) |
 | `borongan` | `false` untuk tidak menerima pesanan borongan sendiri |
+| `harga` | `false` supaya harga jual tidak diubah bot |
+| `bayar_sewa` | `false` supaya kamu sendiri yang memilih saat sewa ditagih |
 | `melayani` | `false` supaya bot tidak melayani pembeli |
 | `game_mati` | Minigame yang tidak dimainkan bot, contoh `["angkut"]` |
 | `sampingan` | `false` untuk mematikan kerja sampingan |
