@@ -144,17 +144,23 @@ class Antar(Pilih):
 class Gosok(Lomba):
     judul = ("masjid",)
     PARKIR = (1200, 945)
+    ULANG = 3                           # gosokan tambahan untuk noda yang tersisa
 
     def __init__(self, mesin):
         super().__init__(mesin)
-        self.berkas = os.path.join(mesin.folder, "gosok.json")
+        self.berkas = os.path.join(mesin.folder, "gosok2.json")
         try:
             with open(self.berkas) as f:
-                self.kali = min(9, max(6, int(json.load(f))))
+                self.kali = min(8, max(5, int(json.load(f))))
         except (OSError, ValueError, TypeError):
             self.kali = 6
-        self.akhir, self.kapan = [], 0.0    # noda yang barusan digosok, dan kapan selesainya
+        self._sajadah([])
+        self.bersih = 0                     # sajadah beruntun yang selesai tanpa sisa
         self.diam = None                    # sejak kapan sajadahnya diam tanpa noda terlihat
+
+    def _sajadah(self, noda):
+        self.semua = noda                   # letak semua noda di sajadah ini
+        self.digosok = [0] * len(noda)      # sudah berapa kali didatangi
 
     def kenal(self, a):
         # "BERSIH-BERSIH MASJID" juga awalan judul minigame Wipol.
@@ -182,12 +188,42 @@ class Gosok(Lomba):
         for x, y, b in potongan(m):
             if b.sum() >= 60:
                 ys, xs = np.nonzero(b)
-                # Dua noda yang menempel: gosok dua titik.
-                n = 2 if b.shape[1] > 40 or b.shape[0] > 40 else 1
+                # Dua noda yang menempel: gosok dua titik. Satu noda besar saja sudah 45 petak.
+                n = 2 if b.shape[1] > 64 or b.shape[0] > 64 else 1
                 urut = np.argsort(xs if b.shape[1] >= b.shape[0] else ys)
                 for g in np.array_split(urut, n):
                     hasil.append((int(700 + 4 * (x + xs[g].mean())), int(408 + 4 * (y + ys[g].mean()))))
         return sorted(hasil)
+
+    def _ke(self, titik, jauh=120):
+        """Nomor noda sajadah ini yang letaknya di `titik`, atau None."""
+        d = [abs(titik[0] - x) + abs(titik[1] - y) for x, y in self.semua]
+        return d.index(min(d)) if d and min(d) < jauh else None
+
+    def _ganti_sajadah(self, noda):
+        """Nilai sajadah yang barusan, lalu mulai yang baru."""
+        lama = self.kali
+        if self.semua:
+            sisa = sum(n > 1 for n in self.digosok)
+            self.bersih = 0 if sisa else self.bersih + 1
+            if sisa >= 2:
+                self.kali = min(8, self.kali + 1)
+            elif self.bersih >= 2:
+                self.kali, self.bersih = max(5, self.kali - 1), 0
+        if self.kali != lama:
+            with open(self.berkas, "w") as f:
+                json.dump(self.kali, f)
+        self._sajadah(noda)
+
+    def _garis(self, i):
+        x, y = self.semua[i]
+        garis = []
+        for j in range(self.ULANG if self.digosok[i] else self.kali):
+            d = 62 if j % 2 == 0 else -62
+            dy = (-18, 18, 0)[j % 3]
+            garis.append((x - d, y + dy, x + d, y - dy, 90))
+        self.digosok[i] += 1
+        return garis
 
     def kerja(self, a):
         m = self.m
@@ -197,34 +233,45 @@ class Gosok(Lomba):
         n = self.noda(a)
         kini = m.jam.time()
         if n is None:
-            self.akhir, self.diam = [], None        # sajadah berganti
+            self.diam = None
             m.jam.sleep(0.03)
             return
-        if not n:
+        if n:
+            # Noda baru tidak pernah muncul di sajadah lama, jadi letak yang asing berarti sajadahnya ganti.
+            if any(self._ke(t) is None for t in n):
+                self._ganti_sajadah(n)
+            antre = sorted({self._ke(t) for t in n})
+        else:
             # Sajadah bersih langsung diganti. Kalau diam saja, ada sisa yang tidak terlihat.
             self.diam = self.diam or kini
-            if not self.akhir or kini - self.diam < 0.7:
+            if not self.semua or kini - self.diam < 0.7:
                 m.jam.sleep(0.03)
                 return
-            n = self.akhir
+            antre = list(range(len(self.semua)))
         self.diam = None
-        # Yang barusan digosok tapi belum hilang tinggal sedikit lagi. Kembali ke situ jauh lebih
-        # lama daripada satu gosokan, jadi sajadah berikutnya digosok lebih banyak.
-        sisa = [any(abs(x - u) + abs(y - v) < 70 for u, v in self.akhir) for x, y in n] \
-            if kini - self.kapan < 3 else [False] * len(n)
-        if any(sisa) and self.kali < 9:
-            self.kali += 1
-            with open(self.berkas, "w") as f:
-                json.dump(self.kali, f)
-        garis = []
-        for (x, y), lagi in zip(n[:6], sisa):
-            for i in range(4 if lagi else self.kali):
-                d = 62 if i % 2 == 0 else -62
-                dy = (-18, 18, 0)[i % 3]
-                garis.append((x - d, y + dy, x + d, y - dy, 90))
-        garis.append((*garis[-1][2:4], *self.PARKIR, 40))   # sikat jangan menutupi noda
-        m.hp.seret_banyak(garis)
-        self.akhir, self.kapan = n, m.jam.time()
+        # Tiap noda digosok di belakang sambil layarnya dibaca: noda yang sudah ditinggal tapi masih
+        # kelihatan langsung masuk antrean lagi, tanpa menunggu semuanya selesai.
+        usap, selesai = None, []
+        try:
+            while antre and m.jalan:
+                i = antre.pop(0)
+                garis = self._garis(i)
+                if not antre:
+                    garis.append((*garis[-1][2:4], *self.PARKIR, 40))   # sikat jangan menutupi noda
+                if usap is not None:
+                    m.hp.tunggu(usap)
+                usap = m.hp.seret_latar(garis)
+                b = m._frame()
+                if b is None or not self.kenal(b) or m._dimatikan(self, b) or self.cukup(b):
+                    break
+                # Yang barusan ditinggal belum dinilai: animasi bersihnya bisa belum selesai.
+                lihat = {self._ke(t) for t in self.noda(b) or []}
+                sisa = [j for j in selesai[:-1] if j in lihat and j != i and j not in antre]
+                selesai = [j for j in selesai if j not in sisa and j != i] + [i]
+                antre += sisa
+        finally:
+            if usap is not None:
+                m.hp.tunggu(usap)
 
 
 class Pel(Lomba):
@@ -703,7 +750,8 @@ class Jalan:
             m.jam.sleep(0.3)
         elif self.apa == "warung":
             m.status = "di warung, belum buka"
-            m.jam.sleep(0.3)
+            if not m.promosi.coba(a):
+                m.jam.sleep(0.3)
         else:
             m.harian.kerja(a)
 

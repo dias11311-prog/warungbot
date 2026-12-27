@@ -67,7 +67,7 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
 - Iklan yang kamu buka sendiri (misalnya "Potongan harga"): ditunggu sampai garis biru di bawah penuh,
   lalu X aslinya dipencet. Kalau terlempar ke Play Store, bot pencet kembali. X palsu yang digambar di dalam
   iklan dilewati. Tanda skip (segitiga + garis, kadang bertulisan "Buka toko") juga dipencet, di kiri maupun
-  kanan. Bot tidak memulai iklan dan tidak memencet "Instal". X yang bentuknya belum dikenal disimpan sebagai `iklan-tanpa-x`.
+  kanan. Satu-satunya iklan yang dimulai bot adalah Promosi Warung, kalau tombolnya bertulisan PROMOSI (sebelum jam 15.00). Bot tidak memencet "Instal". X yang bentuknya belum dikenal disimpan sebagai `iklan-tanpa-x`.
 - Sewa kios: pilih bayar nanti (tanpa denda) lalu kirim notifikasi.
 - Energi 38% ke bawah selagi di warung: ngopi, lalu makan mi rebus.
 - Tombol **Buka Warung** ditekan sendiri saat sudah jam buka.
@@ -100,6 +100,7 @@ Paling gampang lewat panel. Untuk yang tidak ada di panel, buat `~/.warungbot/co
 | `tagih_penuh` | `false` supaya kamu sendiri yang memilih tagih atau ikhlaskan |
 | `lawan_preman` | `false` supaya bot tidak melawan preman |
 | `iklan_tutup` | `false` untuk tidak menutup iklan |
+| `promosi` | `false` untuk tidak menyalakan Promosi Warung lewat iklan |
 | `utang_dana` | `false` supaya utang selalu dicatat di buku |
 | `adu_peringkat` | `true` supaya bot juga main di mode peringkat |
 | `adu_jeda` | Jeda antar ketukan di Adu Warung (0.35 detik) |

@@ -44,6 +44,7 @@ class Belanja:
         self.m = mesin
         self.lagi = 0.0                 # tidak belanja sebelum waktu ini
         self.diketuk = 0                # barang yang sudah coba ditambahkan di belanja ini
+        self.ragu = False               # ada jumlah di keranjang yang tidak terbaca
         self.kurang = True              # masih ada barang di bawah target sesudah keranjang diisi
         self.gagal = 0                  # belanja gagal beruntun
         self.sudah = {}                 # titik rak -> kapan dipesan (menunggu kurir)
@@ -217,7 +218,7 @@ class Belanja:
             # Kurang dari tinggi daerah yang terbaca, supaya tidak ada baris yang terlompati.
             y = (740, 440) if arah > 0 else (440, 740)
             self.m.hp.seret(1200, y[0], 1200, y[1], 700)
-        self.m.jam.sleep(0.6)
+        self.m.jam.sleep(0.25 if cepat else 0.6)
         r = lambda f: f[330:830:9, 420:1980:9].astype(np.int16)
         b = self.m._frame()
         for _ in range(6):                              # tunggu gulungannya benar-benar berhenti
@@ -284,9 +285,10 @@ class Belanja:
                 for dx in tombol:
                     self._ketuk(k["x"] + dx, k["y"])
                     self.m.jam.sleep(0.12)
-            self._baca_qty(kartu, beda)
+            jelas = self._baca_qty(kartu, beda)
             for k, q in zip(beda, lama):
                 k["diam"] = k.get("diam", 0) + 1 if k["qty"] == q else 0
+            self.ragu |= not jelas
         self.kurang |= any(k["stok"] + k["qty"] < k["target"] for k in kartu)
         tambah = [k["qty"] - q for k, q in zip(kartu, awal)]
         return sum(tambah), anggaran - sum(n * k["harga"] for n, k in zip(tambah, kartu)), kartu
@@ -294,9 +296,11 @@ class Belanja:
     def _isi_keranjang(self, a, anggaran):
         """Isi dari atas ke bawah, lalu periksa lagi sambil naik: yang terlewat atau kurang dilengkapi."""
         total = self.diketuk = 0
-        self.kurang = False
+        self.kurang = self.ragu = False
         cukup = max(self.m.cfg[k] for k in ("restock_jumlah", "restock_diskon_kecil", "restock_diskon_besar"))
         for arah in (1, -1):
+            if arah < 0 and total > 0 and not self.kurang and not self.ragu:
+                break                                   # semua sudah pas: pembeli menunggu, jangan diperiksa ulang
             for _ in range(12):
                 n, anggaran, kartu = self._isi_halaman(a, anggaran)
                 total += n
@@ -331,7 +335,7 @@ class Belanja:
         """dialog: titik tombol "Belanja di HP" kalau dipanggil dari popup stok belum cukup."""
         m = self.m
         m.status = "restock"
-        berhasil = False
+        berhasil, mulai = False, m.jam.time()
         try:
             berhasil = self._belanja(dialog)
         finally:
@@ -342,6 +346,8 @@ class Belanja:
             if berhasil:
                 self.sudah.update({t: kini for t in self.tipis})
             self._tutup()
+            if m.jam.time() - mulai > 5:
+                m.catat(f"belanja di HP makan {m.jam.time() - mulai:.0f} dtk")
 
     def _cari_stok(self, a):
         """Titik ikon STOK di baris bawah. Letaknya berubah menurut versi game dan buka/tutupnya warung."""

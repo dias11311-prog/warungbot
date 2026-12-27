@@ -12,7 +12,7 @@ from baca import LEBAR, TINGGI
 from belanja import Belanja, StokKurang
 from harian import Harian
 from hp import HPError
-from iklan import Iklan
+from iklan import Iklan, Promosi
 from layar import Bawaan
 from mancing import Mancing
 from minigame import Adu, Bungkus, Kembalian, Popup
@@ -23,6 +23,7 @@ from sampingan import (Antar, Cuci, Energi, Gosok, Jalan, Kebun, Lomba, Noda, Ob
                        Selipan)
 from tampilan import Jari, Tampilan
 
+SEPI = 1.5             # detik tanpa pembeli sebelum bot boleh membuka HP atau popup
 UKURAN_TOMBOL = 36     # setengah sisi potongan gambar tombol yang diajarkan
 FOTO_LAMA = r"[0-9]{4}-[0-9]{6}-[a-z-]+\.png"    # misalnya 0204-173905-layar-asing.png
 
@@ -52,11 +53,13 @@ class Mesin:
                       StokKurang(self), Padi(self), Preman(self), Tebak(self), Laundry(self), Selipan(self), Obrolan(self), Jalan(self)]
         self.energi = Energi(self)
         self.iklan = Iklan(self)
+        self.promosi = Promosi(self)
         self._modul_akhir = None
         self._cek_stok = 0.0
         self._kabur = None                  # sejak kapan pesanan yang sama tidak terbaca jelas
         self._diam = [None, 0.0, False]     # [keadaan, sejak, sudah dicatat]: untuk mencatat kenapa bot diam
         self._cek_luar = 0.0
+        self._sepi = None                   # sejak kapan tidak ada pembeli
         self._slot_kosong = set()           # slot yang isinya bukan barang
         self.jeda = cfg["jeda_ketuk"]       # melambat sendiri kalau ada ketukan yang hilang
         try:
@@ -197,8 +200,7 @@ class Mesin:
         nama = baris["nama"]
         if nama in self.peta:
             if self.pembaca.masih_cocok(nama, layar, self.peta[nama]):
-                return self.peta[nama]
-            del self.peta[nama]
+                return self.peta[nama]      # kalau tidak cocok, labelnya bisa cuma tertutup sekejap
         r = self.pembaca.cari_di_rak(baris, self.pembaca.rak(layar))
         if r is None:
             return None
@@ -277,6 +279,7 @@ class Mesin:
         self.catat("pesanan: " + ", ".join(f"{n} {a}/{m}" for n, a, m in zip(nama, ada, minta)))
         self.status = "melayani"
         slot = [self._slot(b, layar) if a < m else None for b, a, m in zip(pesanan, ada, minta)]
+        dicari = [0] * len(ada)
         gagal, tunda, sudah_lapor = [0] * len(ada), [0.0] * len(ada), set()
         pertama = None
 
@@ -295,10 +298,15 @@ class Mesin:
                     break
                 slot[i] = self._slot(p[i], a)
                 if slot[i] is None:
-                    macet(i, f"{nama[i]} tidak ketemu di rak")
+                    # Labelnya bisa tertutup sekejap oleh barang yang melayang: jangan langsung menunggu lama.
+                    dicari[i] += 1
+                    if dicari[i] % 4:
+                        tunda[i] = self.jam.time() + 0.25
+                    else:
+                        macet(i, f"{nama[i]} tidak ketemu di rak")
             siap = [i for i in siap if slot[i] is not None]
             if not siap:
-                self.jam.sleep(0.3)
+                self.jam.sleep(0.1)
                 hasil = self._cek(tanda, ada)
                 if hasil is None:
                     break
@@ -353,7 +361,7 @@ class Mesin:
                     self.jeda = min(self.jeda * 1.3, 0.45)
                     self.catat(f"ada ketukan hilang, jeda jadi {self.jeda:.2f} dtk")
                 else:
-                    self.jeda = max(self.jeda * 0.97, self.cfg["jeda_ketuk"])
+                    self.jeda = max(self.jeda * 0.9, self.cfg["jeda_ketuk"])
 
         if not self.jalan:
             return
@@ -399,6 +407,8 @@ class Mesin:
                 return
             if p is None or self._tanda(p) != tanda:
                 return                      # sudah dibayar, atau muncul popup
+            if any(not b["lengkap"] and b["jumlah"] and b["jumlah"][0] < b["jumlah"][1] for b in p):
+                return                      # pembeli berikutnya memesan barang yang sama persis
             t = self._tombol_terlihat(a)
             if t and self.hp.game_di_depan():
                 self._tekan_tombol(t)
@@ -490,6 +500,8 @@ class Mesin:
         else:
             self.terakhir, self.konteks = a, "warung"
             self.iklan.kenal_game()
+        if p != []:
+            self._sepi = None
         belum = p and any(not b["lengkap"] and (b["jumlah"] is None or b["jumlah"][0] < b["jumlah"][1]) for b in p)
         if belum:
             self._asing_sejak = None
@@ -524,8 +536,15 @@ class Mesin:
                                  ", ".join(f"{b['nama'] or '?'} {b['jumlah'] or '?'}" for b in p))
             else:
                 self._diam = [None, 0.0, False]
-            if p == [] and self.jam.time() - self._cek_stok > 3:
-                self._cek_stok = self.jam.time()
+            kini = self.jam.time()
+            if p == [] and self._sepi is None:
+                self._sepi = kini
+            # Kertas juga kosong sesaat di antara dua pembeli. Urusan yang lama tunggu yang benar-benar
+            # sepi, kecuali warungnya ramai terus sampai semenit.
+            if p == [] and (kini - self._sepi > SEPI or kini - self._cek_stok > 60) and kini - self._cek_stok > 3:
+                self._cek_stok = kini
+                if self.promosi.coba(a):
+                    return
                 if self.energi.perlu(a):
                     self.energi.kerja()
                     return

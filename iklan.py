@@ -1,6 +1,6 @@
 """Menutup iklan yang dibuka pemain sendiri: tunggu habis, pencet X asli, balik dari Play Store.
 
-Bot tidak pernah memulai iklan, dan tidak mengetuk isi iklan ("Instal" dan sejenisnya).
+Iklan yang dimulai bot sendiri cuma Promosi Warung (class Promosi). Bot tidak mengetuk isi iklan ("Instal" dan sejenisnya).
 
 Ciri dari rekaman (piksel 2400x1080):
 - garis biru di tepi bawah memanjang dari kiri; penuh = waktunya habis
@@ -277,3 +277,82 @@ class Iklan:
             self.lapor = True
             m.catat("iklan belum ada X atau skip yang dikenal, tutup sendiri dulu", True)
         m.jam.sleep(0.4)
+
+
+class Promosi:
+    """Menyalakan Promosi Warung: tombolnya bertulisan PROMOSI kalau mati, "2 HARI" atau "1 HARI" kalau aktif."""
+    IKON, NANTI = (1598, 940), (1375, 667)
+    PALING_SORE = 15 * 60               # sesudah ini hari pertamanya hampir terbuang: tunggu besok pagi
+
+    def __init__(self, mesin):
+        self.m = mesin
+        self.lagi = 0.0                     # tidak dicoba sebelum waktu ini
+        self.gagal = 0
+        self.menunggu = False               # iklannya sudah dibuka, belum terlihat hasilnya
+
+    def mati(self, a):
+        """True kalau tombolnya bertulisan PROMOSI, jadi promosinya bisa dinyalakan."""
+        return self.m.bawaan.cari_judul(a, "promosi", 24, 24, 200) is not None
+
+    def coba(self, a):
+        """Dipanggil saat warung sepi atau belum buka. True kalau ada yang dikerjakan."""
+        m, kini = self.m, self.m.jam.time()
+        # Tanpa penutup iklan, bot akan tertahan di iklannya.
+        if not (m.cfg["promosi"] and m.cfg["iklan_tutup"]) or kini < self.lagi:
+            return False
+        self.lagi = kini + 5
+        if not self.mati(a):
+            if self.menunggu:
+                m.catat("promosi warung sudah aktif")
+                self.menunggu, self.gagal = False, 0
+            return False
+        if self.menunggu:
+            self.menunggu = False
+            self._gagal("iklannya sudah dibuka tapi promosinya belum aktif")
+            return False
+        jam = m.harian.jam(a)
+        if jam is None or jam >= self.PALING_SORE:
+            return False
+        m.status = "nyalakan promosi"
+        m.hp.ketuk(*self.IKON)
+        tombol = self._tombol(4)
+        if tombol is None:
+            self._gagal("popup promosi tidak muncul")
+            return True
+        m.jam.sleep(0.3)                    # popupnya bisa masih bergerak masuk
+        tombol = self._tombol(1) or tombol
+        m.catat("promosi mati, tonton iklannya")
+        m.hp.ketuk(*tombol)
+        batas = m.jam.time() + 8
+        while m.jalan and m.jam.time() < batas:
+            m.jam.sleep(0.5)
+            if m.iklan.langkah():
+                break
+            b = m._frame()
+            if b is None or not m.bawaan.ada_judul(b, "promosi warung"):
+                break
+        else:
+            if m.jalan:
+                m.hp.ketuk(*self.NANTI)
+                self._gagal("iklannya tidak mau terbuka")
+            return True
+        self.menunggu, self.lagi = True, m.jam.time() + 5
+        return True
+
+    def _tombol(self, detik):
+        """Titik tombol kuning "Tonton iklan" di popup promosi, atau None."""
+        m, batas = self.m, self.m.jam.time() + detik
+        while m.jalan and m.jam.time() < batas:
+            m.jam.sleep(0.2)
+            a = m._frame()
+            if a is not None and m.bawaan.ada_judul(a, "promosi warung"):
+                for x0, y0, x1, y1 in m.bawaan.kotak_kuning(a):
+                    if x1 - x0 > 250 and 600 < y0 < 760 and x1 < 1250:
+                        return (x0 + x1) // 2, (y0 + y1) // 2
+        return None
+
+    def _gagal(self, sebab):
+        self.gagal += 1
+        lama = 60 if self.gagal < 3 else 1800
+        self.lagi = self.m.jam.time() + lama
+        self.m.catat(f"promosi gagal: {sebab}, dicoba lagi {lama // 60} menit lagi", True)

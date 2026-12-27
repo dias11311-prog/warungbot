@@ -34,6 +34,7 @@
   "mancing_energi_min": 20,
   "mancing_geser_detik": 0,
 
+  "promosi": true,
   "restock": true,
   "restock_batas": 5,
   "restock_minimal": 10,
