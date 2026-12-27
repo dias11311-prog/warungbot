@@ -411,6 +411,8 @@ class Qris:
     def __init__(self, mesin):
         self.m = mesin
         self.tolak = None                   # sejak kapan struknya tampak tidak sah
+        self.sebab = ""
+        self.yakin = False                  # struknya sudah sekali terbaca sah
         self.ragu = self.sudah = None       # sejak kapan struknya tidak yakin; kapan terakhir dijawab
 
     def kenal(self, a):
@@ -429,42 +431,67 @@ class Qris:
         return None
 
     @staticmethod
-    def nama_sama(a, b):
-        """Dua tulisan nama toko: ukurannya beda, bentuknya sama di sepanjang tulisan."""
-        a, b = kotak(a), kotak(b)
-        if a is None or b is None or min(a.shape[0], b.shape[0]) < 10:
+    def sama_persis(a, b, batas, sisa):
+        """Dua potongan gambar bertulisan sama? Ukurannya boleh beda, hurufnya tidak.
+
+        a, b: tebal tinta 0..1. Dibandingkan per potongan selebar satu huruf: kemiripan terendahnya harus di atas
+        `batas`, dan bercak yang beda (palang di G yang tidak ada di C atau O) harus lebih tipis dari `sisa`.
+        """
+        rapat = []
+        for t in (a, b):
+            k = t > 0.45
+            y, x = np.flatnonzero(k.sum(1) > 2), np.flatnonzero(k.sum(0) > 1)
+            if len(y) < 10 or len(x) < 20:
+                return False
+            rapat.append(t[y[0]:y[-1] + 1, x[0]:x[-1] + 1])
+        a, b = rapat
+        if abs(np.log(a.shape[1] * b.shape[0] / a.shape[0] / b.shape[1])) > 0.14:
             return False
-        if abs(np.log(a.shape[1] * b.shape[0] / a.shape[0] / b.shape[1])) > 0.12:
-            return False
-        w = 16 * max(3, round(a.shape[1] / a.shape[0] * 24 / 16))
-        a, b = ubah_ukuran(a, 24, w), np.pad(ubah_ukuran(b, 24, w), ((1, 1), (3, 3)))
-        # Per potongan selebar satu huruf, supaya satu huruf yang beda pun ketahuan.
-        nilai = [max(mirip(a[:, x:x + 16], b[dy:dy + 24, x + dx:x + dx + 16]) for dy in range(3) for dx in range(7))
-                 for x in range(0, w - 15, 8)]
-        # Bukti palsu bisa cuma beda satu huruf ("UCENG" jadi "UCANG", nilainya 0.57). Yang asli dan diam 0.7 ke atas.
-        return min(nilai) > 0.68
+        w = round(a.shape[1] / a.shape[0] * 28)
+        a, b = ubah_ukuran(a, 28, w), np.pad(ubah_ukuran(b, 28, w), ((2, 2), (4, 4)))
+        for x in range(0, w - 17, 6):
+            p = a[:, x:x + 18]
+            nilai, dy, dx = max((mirip(p, b[dy:dy + 28, x + dx:x + dx + 18]), dy, dx) for dy in range(5) for dx in range(9))
+            if nilai < batas:
+                return False
+            i = np.pad(np.pad(p - b[dy:dy + 28, x + dx:x + dx + 18], 3), ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+            if np.abs(i[7:, 7:] - i[:-7, 7:] - i[7:, :-7] + i[:-7, :-7]).max() / 49 > sisa:
+                return False
+        return True
 
     def periksa(self, a, s):
-        """True terima, False tolak, None kalau ada yang belum terbaca."""
+        """True terima, False tolak (alasannya di self.sebab), None kalau ada yang belum terbaca."""
         x0, x1, y, hasil = s
         if hasil == "gagal":
+            self.sebab = "pembayaran gagal"
             return False
         b = self.m.bawaan
         total = a[215:340, 1760:2210].astype(np.int16)
         bayar = a[y + 28:y + 132, x0 + 14:x1 - 14].astype(np.int16)
         harga = b.rupiah((total[..., 0] - total[..., 1] > 70) & (total[..., 1] < 120))
         dibayar = b.rupiah(bayar.max(2) < 120)
+        self.sebab = f"nominal Rp{dibayar}, harusnya Rp{harga}"
         if harga is None or dibayar is None:
             return None
         if harga != dibayar:
             return False
-        biru = lambda r: (r[..., 2].astype(np.int16) - r[..., 0] > 45) & (r[..., 0] < 130)
-        if not self.nama_sama(biru(a[296:334, 1400:1760]), biru(a[y + 222:y + 276, x0 + 14:x1 - 14])):
+        self.sebab = "tulisan nominalnya beda"
+        tinta = lambda r, k: np.clip((np.percentile(r[..., k], 90) - r[..., k].astype(np.float32)) / 195, 0, 1)
+        # Angka yang salah baca dua-duanya bisa kebetulan sama, jadi gambarnya dicocokkan juga. Asli: beda 0.22 ke bawah.
+        if not self.sama_persis(tinta(a[215:340, 1760:2210], 1), tinta(a[y + 28:y + 132, x0 + 14:x1 - 14], 1), 0.8, 0.3):
             return False
+        self.sebab = "nama tujuan bukan warung kita"
+        # Nama palsu bisa cuma beda satu huruf (UCENG jadi UCANG). Yang asli nilainya 0.95 ke atas, palsu 0.88 ke bawah.
+        if not self.sama_persis(tinta(a[296:334, 1400:1760], 0), tinta(a[y + 222:y + 276, x0 + 14:x1 - 14], 0), 0.915, 0.21):
+            return False
+        self.sebab = "tidak bertulisan Berhasil"
+        if cari_teks(abu(a[y - 66:y - 8, x0 + 100:x1]), b.judul_["qris berhasil"][2]) < 0.8:
+            return False                        # kepalanya hijau tapi tulisannya bukan "Pembayaran Berhasil"
+        self.sebab = "bukan bukti hari ini"
         # Bukti hari ini selalu ditutup "WIB"; yang lama bertulisan "Kemarin 10.02".
         kaki = abu(a[y + 350:y + 420, x0:x1])
         wib, lama = (cari_teks(kaki, b.judul_[n][2]) for n in ("qris wib", "qris kemarin"))
-        return wib > 0.75 and wib > lama
+        return wib > 0.75 and lama < 0.7
 
     def kerja(self, a):
         m, kini = self.m, self.m.jam.time()
@@ -482,16 +509,23 @@ class Qris:
                     return
                 m.catat("struk QRIS tidak terbaca jelas, ditolak")
             if not sah:                     # struk yang baru muncul masih bergerak: pastikan dulu
+                self.yakin = False
                 self.tolak = self.tolak or kini
                 if kini - self.tolak < 0.6:
                     m.jam.sleep(0.05)
                     return
-            self.tolak = None
+            elif not self.yakin:                # terima cuma kalau dua kali baca sama-sama sah
+                self.yakin, self.tolak = True, None
+                return
+            if sah is False:
+                m.catat("struk QRIS ditolak: " + self.sebab)
+            self.tolak, self.yakin = None, False
             self.ragu, self.sudah = None, kini
             m.hp.ketuk(*(self.TERIMA if sah else self.TOLAK))
             m.jam.sleep(0.2)
             return
         self.ragu = self.tolak = None
+        self.yakin = False
         # HP pembeli: bidang gelap di kanan kode QR.
         r = a[380:1000:6, 1050:2200:6]
         gelap_ = r.max(2) < 75

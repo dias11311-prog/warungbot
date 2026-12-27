@@ -54,7 +54,7 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
 - Preman minta uang keamanan: selalu **Saya akan lawan!**, lalu bot yang menangkis dan memukul. Menang memakan banyak energi.
 - Minigame tip: Hitung Kembalian Kilat, Bungkus Rapi, dan Tebak Pesanan Langganan.
 - Adu Laris mode peringkat. Bawaannya mati: saklarnya di tab Main, kecepatan kliknya di tab Angka. Mode latihan kamu yang main.
-- Cek QRIS: menyeret HP pembeli ke kode QR, lalu menolak bukti yang gagal, beda nominal, beda nama toko, atau bukan hari ini.
+- Cek QRIS: menyeret HP pembeli ke kode QR, lalu menolak bukti yang gagal, beda nominal, beda nama toko (walau cuma satu huruf), atau bukan hari ini. Alasannya ditulis di Catatan.
 - Pesanan borongan langsung diterima (bisa dimatikan di panel).
 - Harga jual: label rak yang hijau (kemurahan) atau oranye (kemahalan) disamakan dengan harga pasaran atau disarankan,
   lewat HP > Harga Jual, saat warung sepi.
