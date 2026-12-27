@@ -32,7 +32,7 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
 - **Pakai versi lama** ada di tab yang sama, dan di menu saat ikon aplikasi ditahan.
 - Rangkanya (`apk/`) jarang berubah. Kalau bot butuh rangka baru, naikkan `rangka` dan `Paket.RANGKA`, lalu bagikan APK baru
   yang ditandatangani kunci yang sama. Kunci tidak disimpan di repo.
-- Merakit: lihat baris pertama `apk/bangun.sh`.
+- Merakit: lihat baris pertama `apk/bangun.sh`. Naikkan `--version-code` di situ tiap APK baru dibagikan.
 
 ## Kirim rekaman layar
 

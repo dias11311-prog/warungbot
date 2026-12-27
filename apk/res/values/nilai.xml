@@ -1,12 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="versi_lama">Pakai versi lama</string>
-    <color name="biru">#1d2c50</color>
-    <color name="atap">#8f2a1e</color>
-    <style name="Tema" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/biru</item>
-        <item name="android:colorBackground">@color/biru</item>
-        <item name="android:statusBarColor">@color/atap</item>
-        <item name="android:navigationBarColor">@color/biru</item>
+    <color name="hijau">#1d5f3c</color>
+    <color name="halaman">#eff2ef</color>
+    <color name="menu">#ffffff</color>
+    <!-- Bar atas menyambung ke kartu hijau panel, bar bawah menyambung ke menu putihnya. -->
+    <style name="Tema" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">@color/hijau</item>
+        <item name="android:windowBackground">@color/halaman</item>
+        <item name="android:colorBackground">@color/halaman</item>
+        <item name="android:statusBarColor">@color/hijau</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">@color/menu</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:forceDarkAllowed">false</item>
     </style>
 </resources>

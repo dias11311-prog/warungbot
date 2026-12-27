@@ -22,7 +22,7 @@ public class Utama extends Activity {
         super.onCreate(b);
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         web = new WebView(this);
-        web.setBackgroundColor(getColor(R.color.biru));
+        web.setBackgroundColor(getColor(R.color.halaman));
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -40,7 +40,7 @@ public class Utama extends Activity {
             }
         });
         setContentView(web);
-        web.loadDataWithBaseURL(null, "<body style='background:#1d2c50;color:#fff;font:18px sans-serif;padding:24px'>Menyiapkan WarungBot&hellip;", "text/html", "utf-8", null);
+        web.loadDataWithBaseURL(null, "<body style='background:#eff2ef;color:#152019;font:18px sans-serif;padding:24px'>Menyiapkan WarungBot&hellip;", "text/html", "utf-8", null);
         Intent i = getIntent();
         latar(() -> {
             Siapkan.semua(this);

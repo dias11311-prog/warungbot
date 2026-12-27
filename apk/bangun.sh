@@ -34,7 +34,7 @@ A=aarch64; [ "$ABI" = x86_64 ] && A=x86_64
 
 "$BT/aapt2" compile --dir res -o "$H/res.zip"
 "$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml --java "$H/java" --min-sdk-version 26 --target-sdk-version 33 \
-  --version-code "$(cat ../rangka)" --version-name "$(cat ../rangka)" -o "$H/dasar.apk" "$H/res.zip"
+  --version-code 2 --version-name 2 -o "$H/dasar.apk" "$H/res.zip"
 javac -nowarn -Xlint:-options -source 8 -target 8 -classpath "$JAR" -d "$H/kelas" "$H/java/id/warungbot/app/R.java" java/id/warungbot/app/*.java
 "$BT/d8" --release --min-api 26 --lib "$JAR" --output "$H/isi" $(find "$H/kelas" -name '*.class')
 (cd "$H/isi" && zip -qr0 "$H/dasar.apk" assets && zip -qr9 "$H/dasar.apk" classes.dex lib)
