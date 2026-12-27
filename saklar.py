@@ -7,33 +7,36 @@ import threading
 # (judul, [(kunci, nama, keterangan)])
 FITUR = [
     ("Warung", [
-        ("melayani", "Melayani pembeli", "Ketuk barang sesuai kertas pesanan"),
-        ("buka_warung", "Buka warung sendiri", "Batas jamnya di tab Angka"),
-        ("borongan", "Terima borongan", "Pesanan borongan langsung diterima"),
-        ("harga", "Samakan harga jual", "Label hijau atau oranye disamakan dengan harga pasaran"),
-        ("bayar_sewa", "Bayar sewa kios", "Tagihan sewa langsung dibayar"),
-        ("promosi", "Promosi warung", "Tonton iklannya kalau promosi mati"),
-        ("restock", "Restock lewat HP", "Batas stoknya di tab Angka"),
-        ("utang", "Kasih utang", "Mati: kamu yang pilih di popupnya"),
-        ("utang_dana", "Utang lewat DANA", "Cicil 0% dulu, baru buku utang"),
-        ("tagih_penuh", "Tagih utang penuh", "Mati: kamu yang pilih di popupnya"),
-        ("lawan_preman", "Lawan preman", "Terima tantangan dan mainkan"),
-        ("minigame", "Terima ajakan main", "Tekan Main! kalau pembeli mengajak"),
+        ("melayani", "Melayani pembeli", "Ketuk barang sesuai kertas"),
+        ("buka_warung", "Buka warung sendiri", "Batas jam di tab Angka"),
+        ("restock", "Restock lewat HP", "Batas stok di tab Angka"),
+        ("harga", "Samakan harga jual", "Ikut harga pasaran"),
+        ("borongan", "Terima borongan", "Langsung diterima"),
+        ("promosi", "Promosi warung", "Tonton iklan kalau mati"),
+        ("bayar_sewa", "Bayar sewa kios", "Langsung dibayar"),
+        ("lawan_preman", "Lawan preman", "Terima lalu mainkan"),
+        ("utang", "Kasih utang", "Mati: kamu yang pilih"),
+        ("utang_dana", "Utang lewat DANA", "Cicil 0% dulu, lalu buku utang"),
+        ("tagih_penuh", "Tagih utang penuh", "Mati: kamu yang pilih"),
+        ("minigame", "Terima ajakan main", "Tekan Main! kalau diajak"),
     ]),
     ("Luar warung", [
-        ("sapa_warga", "Sapa warga", "Satu kali per orang per hari"),
+        ("sapa_warga", "Sapa warga", "Sekali sehari per orang"),
         ("mancing", "Mancing", "Tombol Lanjut tetap kamu"),
-        ("sampingan", "Kerja sampingan", "Mati: daftarnya di tab Main ikut mati"),
+        ("sampingan", "Kerja sampingan", "Mati: semua ikut mati"),
+        ("iklan_tutup", "Tutup iklan", "Tekan X kalau selesai"),
         ("upah_otomatis", "Terima upah biasa sendiri", "Mati: kamu bisa pilih 2x lewat iklan"),
-        ("iklan_tutup", "Tutup iklan", "Tekan X setelah iklan selesai"),
     ]),
 ]
-KERJA = [("nasi kotak", "Nasi kotak"), ("sembako", "Bagi sembako"), ("rengginang", "Bikin rengginang"),
-         ("packing", "Packing pesanan"), ("antar", "Antar pesanan"), ("angkut", "Angkut material"),
-         ("panen padi", "Panen padi"), ("laundry", "Laundry"), ("masjid", "Gosok sajadah"), ("wipol", "Pel masjid"),
-         ("sunlight", "Cuci piring"), ("telusuri", "Telusuri noda"), ("kebun", "Kebun buah")]
-WARUNG = [("kembalian", "Hitung kembalian"), ("bungkus", "Bungkus rapi"), ("tebak", "Tebak pesanan"),
-          ("qris", "Cek QRIS")]
+KERJA = [("nasi kotak", "Nasi kotak", "Pilih tulisan yang sama"), ("sembako", "Bagi sembako", "Pilih nama yang sama"),
+         ("rengginang", "Bikin rengginang", "Goreng sampai matang"), ("packing", "Packing pesanan", "Pilih kardus yang pas"),
+         ("antar", "Antar pesanan", "Cocokkan nama rumah"), ("angkut", "Angkut material", "Jatuhkan sak ke gerobak"),
+         ("panen padi", "Panen padi", "Sabet yang kuning saja"), ("laundry", "Laundry", "Tuang Molto sampai pas"),
+         ("masjid", "Gosok sajadah", "Gosok sampai bersih"), ("wipol", "Pel masjid", "Pel pakai Wipol"),
+         ("sunlight", "Cuci piring", "Isi spons, lalu usap"), ("telusuri", "Telusuri noda", "Tuang Rinso, usap noda"),
+         ("kebun", "Kebun buah", "Berhenti sendiri kalau tas penuh")]
+WARUNG = [("kembalian", "Hitung kembalian", "Ambil uang sampai pas"), ("bungkus", "Bungkus rapi", "Susun barang ke kardus"),
+          ("tebak", "Tebak pesanan", "Hafalkan, ambil di rak"), ("qris", "Cek QRIS", "Tolak yang tidak cocok")]
 # Saklar biasa yang tampil bareng minigame warung. Bawaannya mati.
 PERINGKAT = ("adu_peringkat", "Adu Laris (peringkat)", "Akunmu bisa berisiko")
 # (kunci, nama, satuan, paling kecil, paling besar)
@@ -42,15 +45,15 @@ ANGKA = [
     ("restock_jumlah", "Stok yang dituju", "barang", 5, 999),
     ("restock_diskon_kecil", "Saat promo 10%", "barang", 5, 999),
     ("restock_diskon_besar", "Saat promo 15% ke atas", "barang", 5, 999),
-    ("restock_maks_persen_uang", "Uang yang boleh dipakai", "%", 10, 100),
-    ("energi_min", "Ngopi atau makan di energi", "%, 0 = mati", 0, 90),
-    ("energi_min_kerja", "Tolak kerja di bawah energi", "%", 0, 90),
-    ("mancing_energi_min", "Berhenti mancing di energi", "%", 0, 90),
+    ("restock_maks_persen_uang", "Uang yang boleh dipakai", "persen", 10, 100),
+    ("energi_min", "Ngopi atau makan di energi", "persen, 0 = mati", 0, 90),
+    ("energi_min_kerja", "Tolak kerja di bawah energi", "persen", 0, 90),
+    ("mancing_energi_min", "Berhenti mancing di energi", "persen", 0, 90),
     ("adu_jeda", "Jeda klik Adu Laris", "detik", 0.05, 5),
     ("jam_tutup", "Terakhir buka warung", "jam game", None, None),
 ]
 BOLEH = {k for _, isi in FITUR for k, _, _ in isi} | {PERINGKAT[0]}
-GAME = dict(KERJA + WARUNG)
+GAME = {k: n for k, n, _ in KERJA + WARUNG}
 _kunci = threading.Lock()
 
 
@@ -62,7 +65,7 @@ def keadaan(cfg):
 
 
 def daftar():
-    game = lambda isi: [("game:" + k, n, "") for k, n in isi]
+    game = lambda isi: [("game:" + k, n, ket) for k, n, ket in isi]
     return {"fitur": FITUR + [("Kerja sampingan", game(KERJA)), ("Minigame warung", game(WARUNG) + [PERINGKAT])], "angka": ANGKA}
 
 

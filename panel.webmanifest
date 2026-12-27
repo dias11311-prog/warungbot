@@ -1,1 +1,1 @@
-{"name":"WarungBot","short_name":"WarungBot","start_url":"/","scope":"/","display":"standalone","background_color":"#1d2c50","theme_color":"#8f2a1e","lang":"id","icons":[{"src":"/ikon.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}
+{"name":"WarungBot","short_name":"WarungBot","start_url":"/","scope":"/","display":"standalone","background_color":"#eff2ef","theme_color":"#1d5f3c","lang":"id","icons":[{"src":"/ikon.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}
