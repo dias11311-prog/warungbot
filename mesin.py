@@ -15,7 +15,7 @@ from hp import HPError
 from iklan import Iklan, Promosi
 from layar import Bawaan
 from mancing import Mancing
-from minigame import Adu, Bungkus, Kembalian, Popup
+from minigame import Adu, Bungkus, Kembalian, Popup, Qris
 from laundry import Laundry
 from padi import Padi
 from lawan import Preman, Tebak
@@ -50,7 +50,7 @@ class Mesin:
         self.harian = Harian(self)
         self.modul = [Popup(self), Kembalian(self), Bungkus(self), Adu(self), Mancing(self),
                       Pilih(self), Pel(self), Gosok(self), Kebun(self), Cuci(self), Noda(self), Packing(self), Antar(self), Angkut(self), Rengginang(self),
-                      StokKurang(self), Padi(self), Preman(self), Tebak(self), Laundry(self), Selipan(self), Obrolan(self), Jalan(self)]
+                      StokKurang(self), Padi(self), Preman(self), Tebak(self), Laundry(self), Selipan(self), Obrolan(self), Qris(self), Jalan(self)]
         self.energi = Energi(self)
         self.iklan = Iklan(self)
         self.promosi = Promosi(self)
@@ -428,8 +428,8 @@ class Mesin:
         n = modul.nama
         if n == "nasi kotak" and self.bawaan.ada_judul(a, "sembako"):
             n = "sembako"
-        if n == "adu" and not modul.latihan(a):
-            return not self.cfg["adu_peringkat"]
+        if n == "adu":
+            return modul.latihan(a) or not self.cfg["adu_peringkat"]
         if n == "lawan preman":
             return not self.cfg["lawan_preman"]
         return n in self.cfg["game_mati"] or (isinstance(modul, Lomba) and n != "tebak" and not self.cfg["sampingan"])

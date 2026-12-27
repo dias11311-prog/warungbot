@@ -53,7 +53,9 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
 - Pembeli datang soal utang: selalu **Tagih penuh**.
 - Preman minta uang keamanan: selalu **Saya akan lawan!**, lalu bot yang menangkis dan memukul. Menang memakan banyak energi.
 - Minigame tip: Hitung Kembalian Kilat, Bungkus Rapi, dan Tebak Pesanan Langganan.
-- Adu Warung mode LATIHAN. Mode peringkat bawaannya mati, saklarnya di tab Main.
+- Adu Laris mode peringkat. Bawaannya mati: saklarnya di tab Main, kecepatan kliknya di tab Angka. Mode latihan kamu yang main.
+- Cek QRIS: menyeret HP pembeli ke kode QR, lalu menolak bukti yang gagal, beda nominal, beda nama toko, atau bukan hari ini.
+- Pesanan borongan langsung diterima (bisa dimatikan di panel).
 - Popup "Stok belum cukup": bot belanja lewat HP, lalu menunggu kurir.
 - Kerja sampingan: nasi kotak, bikin rengginang, bagi sembako, gosok sajadah, pel Wipol, cuci piring, telusuri noda, packing pesanan, antar pesanan, angkut material, laundry Mba Giska, panen padi, dan kebun buah.
   Panen padi: yang kuning disabet, garisnya diputus di padi hijau (-1). Kebun: berhenti sendiri kalau tasnya penuh.
@@ -103,7 +105,8 @@ Paling gampang lewat panel. Untuk yang tidak ada di panel, buat `~/.warungbot/co
 | `promosi` | `false` untuk tidak menyalakan Promosi Warung lewat iklan |
 | `utang_dana` | `false` supaya utang selalu dicatat di buku |
 | `adu_peringkat` | `true` supaya bot juga main di mode peringkat |
-| `adu_jeda` | Jeda antar ketukan di Adu Warung (0.35 detik) |
+| `adu_jeda` | Jeda antar ketukan di Adu Laris peringkat, 0.05 sampai 5 detik (bawaan 0.35) |
+| `borongan` | `false` untuk tidak menerima pesanan borongan sendiri |
 | `melayani` | `false` supaya bot tidak melayani pembeli |
 | `game_mati` | Minigame yang tidak dimainkan bot, contoh `["angkut"]` |
 | `sampingan` | `false` untuk mematikan kerja sampingan |

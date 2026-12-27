@@ -105,6 +105,7 @@ def _cari(a, isi, luar):
 class Iklan:
     def __init__(self, m):
         self.m = m
+        self.tahan = 0.0                    # sebelum waktu ini nama layar iklan diabaikan
         self.utama = None                   # activity game yang biasa, dipelajari saat main
         self._tutup()
 
@@ -166,7 +167,7 @@ class Iklan:
         depan = m.hp.depan(segar=self.aktif)
         jenis = self._jenis(depan)
         if not self.aktif:
-            if jenis != "iklan":
+            if jenis != "iklan" or m.jam.time() < self.tahan:
                 return False
             self._mulai()
         kini = m.jam.time()
@@ -184,11 +185,11 @@ class Iklan:
             self.di_toko, self.acuan = False, kini
         a = m.hp.layar()
         garis = garis_biru(a)
-        if garis is None and not (depan and KELAS_IKLAN.search(depan[1])) and \
-                a.shape[:2] == (1080, 2400) and m.pembaca.pesanan(a) is not None:
+        if garis is None and a.shape[:2] == (1080, 2400) and m.pembaca.pesanan(a) is not None:
             # Kertas pesanan kelihatan: iklannya sudah ditutup pemain. Jangan diam menunggu X.
-            if jenis == "iklan":
+            if jenis == "iklan" and not KELAS_IKLAN.search(depan[1]):
                 self.utama = depan[1]
+            self.tahan = kini + 10          # Android bisa masih menyebut nama layar iklannya
             m.catat("iklan selesai, warung kelihatan lagi")
             self._tutup()
             return False

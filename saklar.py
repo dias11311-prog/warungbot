@@ -9,6 +9,7 @@ FITUR = [
     ("Warung", [
         ("melayani", "Melayani pembeli", "Ketuk barang sesuai kertas pesanan"),
         ("buka_warung", "Buka warung sendiri", "Batas jamnya di tab Angka"),
+        ("borongan", "Terima borongan", "Pesanan borongan langsung diterima"),
         ("promosi", "Promosi warung", "Tonton iklannya kalau promosi mati"),
         ("restock", "Restock lewat HP", "Batas stoknya di tab Angka"),
         ("utang", "Kasih utang", "Mati: kamu yang pilih di popupnya"),
@@ -30,9 +31,9 @@ KERJA = [("nasi kotak", "Nasi kotak"), ("sembako", "Bagi sembako"), ("rengginang
          ("panen padi", "Panen padi"), ("laundry", "Laundry"), ("masjid", "Gosok sajadah"), ("wipol", "Pel masjid"),
          ("sunlight", "Cuci piring"), ("telusuri", "Telusuri noda"), ("kebun", "Kebun buah")]
 WARUNG = [("kembalian", "Hitung kembalian"), ("bungkus", "Bungkus rapi"), ("tebak", "Tebak pesanan"),
-          ("adu", "Adu warung (latihan)")]
+          ("qris", "Cek QRIS")]
 # Saklar biasa yang tampil bareng minigame warung. Bawaannya mati.
-PERINGKAT = ("adu_peringkat", "Adu warung (peringkat)", "Akunmu bisa berisiko")
+PERINGKAT = ("adu_peringkat", "Adu Laris (peringkat)", "Akunmu bisa berisiko")
 # (kunci, nama, satuan, paling kecil, paling besar)
 ANGKA = [
     ("restock_batas", "Belanja kalau stok tinggal", "barang", 1, 900),
@@ -43,6 +44,7 @@ ANGKA = [
     ("energi_min", "Ngopi atau makan di energi", "%, 0 = mati", 0, 90),
     ("energi_min_kerja", "Tolak kerja di bawah energi", "%", 0, 90),
     ("mancing_energi_min", "Berhenti mancing di energi", "%", 0, 90),
+    ("adu_jeda", "Jeda klik Adu Laris", "detik", 0.05, 5),
     ("jam_tutup", "Terakhir buka warung", "jam game", None, None),
 ]
 BOLEH = {k for _, isi in FITUR for k, _, _ in isi} | {PERINGKAT[0]}
@@ -99,7 +101,7 @@ def atur(cfg, folder, kunci, nilai):
                 if not c:
                     raise ValueError(kunci)
                 nilai = f"{int(c[1]):02d}.{c[2]}"
-            elif isinstance(nilai, bool) or not isinstance(nilai, int) or not kecil <= nilai <= besar:
+            elif isinstance(nilai, bool) or not isinstance(nilai, (int, float) if isinstance(kecil, float) else int) or not kecil <= nilai <= besar:
                 raise ValueError(kunci)
             teks = f"{nama}: {nilai}"
         berkas = os.path.join(folder, "config.json")

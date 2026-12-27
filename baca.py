@@ -169,6 +169,15 @@ class Pembaca:
         g = self._tegakkan(layar, slice(0, y1 * 4 + 24), slice(k0, xs[-1] * 4 + 20))
         beda = np.abs(g - np.array(KUNING, np.float32)).sum(2)
         kuning = beda < 50
+        # Sore hari dinding dan papan warung di belakang kertas ikut kekuningan, jadi tepi kertas dicari
+        # dengan warna kertasnya sendiri, bukan sekadar "mirip kuning".
+        tengah = POROS[0] - AREA_KERTAS[0] - k0
+        contoh = np.zeros_like(kuning)
+        contoh[8:80, max(0, tengah - 90):tengah + 90] = True
+        contoh &= kuning
+        if contoh.sum() < 800:
+            return None
+        kuning = np.abs(g - np.median(g[contoh], 0)).max(2) < 18
         baris = np.where(kuning.sum(1) > 90)[0]
         if len(baris) < 40:
             return None
@@ -176,27 +185,39 @@ class Pembaca:
         atas, bawah = baris[0], baris[putus[0]] if len(putus) else baris[-1]
         if atas > 60 or bawah - atas < 40:
             return None
-        isi = kuning[atas:bawah + 1].mean(0) > 0.25
-        tengah = POROS[0] - AREA_KERTAS[0] - k0
-        kiri = kanan = tengah
-        # Ikon/tulisan bisa menutup beberapa kolom, jadi celah kecil dilompati.
-        while kiri > 6 and isi[kiri - 6:kiri].any():
-            kiri -= 1
-        while kanan < len(isi) - 6 and isi[kanan + 1:kanan + 7].any():
-            kanan += 1
-        if kanan - kiri < 200:
-            return None
-        beda = beda[atas:bawah - 3, kiri:kanan + 1]
+        rata = kuning[atas:bawah + 1].mean(0)
+        jelas = lambda p: sum(bool(b["nama"] and (b["jumlah"] or b["lengkap"])) for b in p)
+        hasil = lebar = None
+        # Ambang rendah tahan ikon besar, ambang tinggi tahan latar yang sewarna kertas.
+        for ambang in (0.12, 0.25):
+            isi = rata > ambang
+            kiri = kanan = tengah
+            # Ikon/tulisan bisa menutup beberapa kolom, jadi celah kecil dilompati.
+            while kiri > 6 and isi[kiri - 6:kiri].any():
+                kiri -= 1
+            while kanan < len(isi) - 6 and isi[kanan + 1:kanan + 7].any():
+                kanan += 1
+            if kanan - kiri < 200 or (kiri, kanan) == lebar:
+                continue
+            lebar = kiri, kanan
+            p = self._isi_kertas(g[atas:bawah - 3, kiri:kanan + 1], beda[atas:bawah - 3, kiri:kanan + 1], jelas)
+            if hasil is None or jelas(p) > jelas(hasil):
+                hasil = p
+            if jelas(hasil) == len(hasil):
+                break
+        return hasil
+
+    def _isi_kertas(self, g, beda, jelas):
+        """Baris pesanan dari kertas yang tepinya sudah ketemu."""
         if beda.shape[0] < 95:
             return []                       # kertas pendek: "Menunggu pembeli..."
-        hijau = (g[..., 1] - g[..., 0] > 15)[atas:bawah - 3, kiri:kanan + 1] & (beda > 120)
+        hijau = (g[..., 1] - g[..., 0] > 15) & (beda > 120)
         satu = self._satu_kolom(beda, hijau) or [
             {"nama": None, "gambar": None, "jumlah": None, "lengkap": False}]
         if beda.shape[1] < LEBAR_DUA_KOLOM:
             return satu
         # Kertas lebar selalu dicoba dua-duanya: kalau kolom kiri sudah hijau semua, bacaan satu kolom tampak beres.
-        dua = self._dua_kolom(g[atas:bawah - 3, kiri:kanan + 1], beda)
-        jelas = lambda p: sum(bool(b["nama"] and (b["jumlah"] or b["lengkap"])) for b in p)
+        dua = self._dua_kolom(g, beda)
         return dua if jelas(dua) > jelas(satu) else satu
 
     def _dua_kolom(self, warna, beda):
@@ -270,6 +291,7 @@ class Pembaca:
 
     def _satu_kolom(self, beda, hijau):
         lebar = beda.shape[1]
+        mulai = self._awal_nama(beda)
         kolom = beda[:, lebar - LEBAR_JUMLAH:lebar - 7] > 150
         ada = kolom.any(1)
         ada[:TINGGI_JUDUL] = False
@@ -284,16 +306,19 @@ class Pembaca:
             if y2 - y >= 9:
                 c = (y + y2) // 2
                 # Mulai dari kanan, ambil tulisan yang rapat (celah spasi nama lebih lebar).
-                tinta = beda[y:y2, KIRI_NAMA:lebar - 7] > 150
+                tinta = beda[y:y2, mulai:lebar - 7] > 150
                 xs = np.where(tinta.any(0))[0]
                 celah = np.where(np.diff(xs) > CELAH_JUMLAH)[0]
                 x0 = xs[celah[-1] + 1] if len(celah) else xs[0]
-                h = hijau[y:y2, KIRI_NAMA:lebar - 7]
-                lengkap = h.sum() > 40
+                # Hijau dinilai dari angkanya sendiri. Ikon Gula, Sunlight, atau Wipol juga hijau kebiruan,
+                # dan pesanan yang dikira sudah lengkap tidak akan pernah dilayani.
+                h = hijau[y:y2, mulai:lebar - 7].copy()
+                h[:, :max(0, x0 - 40)] = False
+                lengkap = h[:, x0:].sum() > 40
                 jumlah = self.baca_jumlah(tinta[:, x0:xs[-1] + 1], lengkap)
                 if lengkap:                 # centang ada di kiri angka, jangan ikut terbaca sebagai nama
                     x0 = min(x0, np.where(h.sum(0) > 1)[0][0])
-                tengah.append((c, KIRI_NAMA + max(1, x0 - 4)))
+                tengah.append((c, mulai + max(1, x0 - 4)))
                 hasil.append({"nama": None, "gambar": None, "jumlah": jumlah, "lengkap": bool(lengkap)})
             y = y2
         for i, (c, kanan) in enumerate(tengah):
@@ -301,11 +326,31 @@ class Pembaca:
             atas = max(TINGGI_JUDUL, c - 40, (tengah[i - 1][0] + c) // 2 if i else 0)
             bawah = min(c + 40, (tengah[i + 1][0] + c) // 2 if i + 1 < len(tengah) else c + 40)
             for y0, y1 in ((max(TINGGI_JUDUL, c - 25), c + 25), (atas, bawah)):
-                m = beda[y0:y1, KIRI_NAMA:kanan] > 220
+                m = beda[y0:y1, mulai:kanan] > 220
                 hasil[i].update(nama=self.baca_nama(m), gambar=kotak(m))
                 if hasil[i]["nama"]:
                     break
+            if not hasil[i]["nama"]:
+                # Batas ikon dan nama meleset: coba geser sedikit, pakai yang paling mirip sebuah nama.
+                coba = [self._paling_mirip(beda[y0:y1, x:kanan] > 220, self.nama, 0.13)
+                        for y0, y1 in ((max(TINGGI_JUDUL, c - 25), c + 25), (atas, bawah))
+                        for x in range(max(40, mulai - 18), mulai + 13, 3)]
+                nama, skor, selisih = max(coba, key=lambda n: n[1])
+                if nama and skor >= COCOK_NAMA and selisih >= 0.04:
+                    hasil[i]["nama"] = nama
         return hasil
+
+    @staticmethod
+    def _awal_nama(beda):
+        """Kolom tempat nama mulai. Kertas yang barangnya banyak ikonnya lebih mepet ke kiri."""
+        kosong = ~(beda[TINGGI_JUDUL:, 52:92] > 150).any(0)
+        terbaik, sejak = (0, KIRI_NAMA), None
+        for x, k in enumerate([*kosong, False]):
+            if k and sejak is None:
+                sejak = x
+            elif not k and sejak is not None:
+                terbaik, sejak = max(terbaik, (x - sejak, 52 + x)), None
+        return terbaik[1] - 2 if terbaik[0] >= 5 else KIRI_NAMA
 
     @staticmethod
     def _tulisan(a, ambang):

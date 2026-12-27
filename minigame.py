@@ -4,6 +4,7 @@ from functools import lru_cache
 import numpy as np
 
 from baca import kotak, mirip, potongan, ubah_ukuran
+from layar import abu, cari_teks
 
 
 def potong(a, x0, y0, x1, y1):
@@ -21,7 +22,7 @@ class Popup:
 
     def __init__(self, mesin):
         self.m = mesin
-        self.pilih = {"Kasih utang": "utang", "Main!": "minigame", "Saya akan lawan!": "lawan_preman", "Tagih penuh": "tagih_penuh", "Lanjut": None, "Buka Warung": "buka_warung", "Mantap!": None,
+        self.pilih = {"Pesanan borongan": "borongan", "Kasih utang": "utang", "Main!": "minigame", "Saya akan lawan!": "lawan_preman", "Tagih penuh": "tagih_penuh", "Lanjut": None, "Buka Warung": "buka_warung", "Mantap!": None,
                       "Serahkan pesanan": None}
         self.dana_coba, self.dana_kapan = 0, -1e9
 
@@ -64,6 +65,11 @@ class Popup:
 
     def kenal(self, a):
         t = self.m.bawaan.tombol(a, list(self.pilih))
+        if self.m.bawaan.ada_judul(a, "pesanan borongan"):
+            # Dua tombolnya sama-sama kuning: Tolak halus di kiri, Terima di kanan.
+            k = [q for q in self.m.bawaan.kotak_kuning(a) if q[2] - q[0] > 250 and q[1] > 550]
+            t = {"Pesanan borongan": ((k[-1][0] + k[-1][2]) // 2, (k[-1][1] + k[-1][3]) // 2)} \
+                if len(k := sorted(k)) == 2 and k[0][2] < 1210 < k[1][2] else {}
         self.hasil = next((x for x in t.items() if self.pilih[x[0]] is None or self.m.cfg[self.pilih[x[0]]]), None)
         if not self.hasil and self.m.cfg["utang"] and self.m.cfg["utang_dana"]:
             self.hasil = self._tiga_tombol(a)
@@ -370,11 +376,12 @@ class Adu:
 
     def kerja(self, a):
         m = self.m
-        if not self.latihan(a) and not m.cfg["adu_peringkat"]:
-            m.status = "adu warung peringkat dimatikan di panel, kamu yang main"
+        if self.latihan(a) or not m.cfg["adu_peringkat"]:
+            m.status = "adu warung: kamu yang main"
             m.jam.sleep(1)
             return
-        m.status = "adu warung" + ("" if self.latihan(a) else " peringkat")
+        m.status = "adu warung peringkat"
+        jeda = m.cfg["adu_jeda"]
         p = self.pesanan(a)
         ketuk, sulit = 0, False
         for b in p:
@@ -386,9 +393,111 @@ class Adu:
                 continue
             for _ in range(b["jumlah"][1] - b["jumlah"][0]):
                 m.hp.ketuk(*t)
-                m.jam.sleep(m.cfg["adu_jeda"])
+                m.jam.sleep(jeda)
                 ketuk += 1
-            break                           # satu barang, lalu baca ulang: pesanannya bisa sudah ganti
+            if jeda > 0.2:
+                break                       # satu barang, lalu baca ulang: pesanannya bisa sudah ganti
         self.buntu = (self.buntu or m.jam.time()) if sulit and not ketuk else None
         # Beri waktu angka naik supaya barang tidak kelebihan.
         m.jam.sleep(0.45 if ketuk else 0.1)
+
+
+class Qris:
+    """Cek QRIS: seret HP pembeli ke kode QR, lalu terima atau tolak bukti bayarnya."""
+    nama = "qris"
+    QR = (632, 640)
+    TERIMA, TOLAK = (1500, 938), (2004, 938)
+
+    def __init__(self, mesin):
+        self.m = mesin
+        self.tolak = None                   # sejak kapan struknya tampak tidak sah
+        self.ragu = self.sudah = None       # sejak kapan struknya tidak yakin; kapan terakhir dijawab
+
+    def kenal(self, a):
+        return self.m.bawaan.ada_judul(a, "cek qris")
+
+    @staticmethod
+    def struk(a):
+        """(x kiri, x kanan, y bawah kepala, "berhasil"/"gagal") layar bukti bayar, atau None kalau belum diam."""
+        r = a[240:540:4, 660:1260:4].astype(np.int16)
+        hijau = (np.abs(r - (32, 128, 77)).max(2) < 28)
+        merah = (np.abs(r - (217, 63, 48)).max(2) < 34)
+        for m, nama in ((hijau, "berhasil"), (merah, "gagal")):
+            x, y = np.flatnonzero(m.sum(0) > 25), np.flatnonzero(m.mean(1) > 0.3)
+            if len(x) and len(y) and 398 <= 4 * (x[-1] - x[0] + 1) <= 425:
+                return 660 + 4 * int(x[0]), 664 + 4 * int(x[-1]), 244 + 4 * int(y[-1]), nama
+        return None
+
+    @staticmethod
+    def nama_sama(a, b):
+        """Dua tulisan nama toko: ukurannya beda, bentuknya sama di sepanjang tulisan."""
+        a, b = kotak(a), kotak(b)
+        if a is None or b is None or min(a.shape[0], b.shape[0]) < 10:
+            return False
+        if abs(np.log(a.shape[1] * b.shape[0] / a.shape[0] / b.shape[1])) > 0.12:
+            return False
+        w = 16 * max(3, round(a.shape[1] / a.shape[0] * 24 / 16))
+        a, b = ubah_ukuran(a, 24, w), np.pad(ubah_ukuran(b, 24, w), ((1, 1), (3, 3)))
+        # Per potongan selebar satu huruf, supaya satu huruf yang beda pun ketahuan.
+        nilai = [max(mirip(a[:, x:x + 16], b[dy:dy + 24, x + dx:x + dx + 16]) for dy in range(3) for dx in range(7))
+                 for x in range(0, w, 16)]
+        return min(nilai) > 0.4 and float(np.mean(nilai)) > 0.65
+
+    def periksa(self, a, s):
+        """True terima, False tolak, None kalau ada yang belum terbaca."""
+        x0, x1, y, hasil = s
+        if hasil == "gagal":
+            return False
+        b = self.m.bawaan
+        total = a[215:340, 1760:2210].astype(np.int16)
+        bayar = a[y + 28:y + 132, x0 + 14:x1 - 14].astype(np.int16)
+        harga = b.rupiah((total[..., 0] - total[..., 1] > 70) & (total[..., 1] < 120))
+        dibayar = b.rupiah(bayar.max(2) < 120)
+        if harga is None or dibayar is None:
+            return None
+        if harga != dibayar:
+            return False
+        biru = lambda r: (r[..., 2].astype(np.int16) - r[..., 0] > 45) & (r[..., 0] < 130)
+        if not self.nama_sama(biru(a[296:334, 1400:1760]), biru(a[y + 222:y + 276, x0 + 14:x1 - 14])):
+            return False
+        # Bukti hari ini selalu ditutup "WIB"; yang lama bertulisan "Kemarin 10.02".
+        kaki = abu(a[y + 350:y + 420, x0:x1])
+        wib, lama = (cari_teks(kaki, b.judul_[n][2]) for n in ("qris wib", "qris kemarin"))
+        return wib > 0.75 and wib > lama
+
+    def kerja(self, a):
+        m, kini = self.m, self.m.jam.time()
+        m.status = "cek QRIS"
+        s = self.struk(a)
+        if s:
+            if self.sudah is not None and kini - self.sudah < 1.2:
+                m.jam.sleep(0.05)           # jawabannya sedang diproses, struk yang sama masih terlihat
+                return
+            sah = self.periksa(a, s)
+            if sah is None:
+                self.ragu = self.ragu or kini
+                if kini - self.ragu < 1.5:
+                    m.jam.sleep(0.05)
+                    return
+                m.catat("struk QRIS tidak terbaca jelas, ditolak")
+            if not sah:                     # struk yang baru muncul masih bergerak: pastikan dulu
+                self.tolak = self.tolak or kini
+                if kini - self.tolak < 0.4:
+                    m.jam.sleep(0.05)
+                    return
+            self.tolak = None
+            self.ragu, self.sudah = None, kini
+            m.hp.ketuk(*(self.TERIMA if sah else self.TOLAK))
+            m.jam.sleep(0.2)
+            return
+        self.ragu = self.tolak = None
+        # HP pembeli: bidang gelap di kanan kode QR.
+        r = a[380:1000:6, 1050:2200:6]
+        gelap_ = r.max(2) < 75
+        x, y = np.flatnonzero(gelap_.sum(0) > 35), np.flatnonzero(gelap_.sum(1) > 25)
+        if 38 <= len(x) <= 75 and len(y) > 50:
+            self.sudah = None
+            m.hp.seret(1050 + 3 * int(x[0] + x[-1]), 380 + 3 * int(y[0] + y[-1]), *self.QR, 250)
+            m.jam.sleep(0.3)
+            return
+        m.jam.sleep(0.05)
