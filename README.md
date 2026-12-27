@@ -76,7 +76,9 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
 - Energi 38% ke bawah selagi di warung: ngopi, lalu makan mi rebus.
 - Tombol **Buka Warung** ditekan sendiri saat sudah jam buka.
 - Mancing. Bulatan emas/kuning/pink di air diincar duluan, kalau tidak ada baru bayangan hitam.
-  Yang emas belum pernah diuji dengan layar asli; layarnya disimpan sebagai `mancing-emas`.
+  Pengenalan yang emas diukur dari rekaman asli. Ikannya cuma memberi sekitar 0,36 detik untuk ditarik, jadi
+  layarnya dibaca dua kali lebih rapat dan ditekan langsung lewat layar sentuh. HP yang sedang berat tetap bisa telat.
+  Bulatan di luar jangkauan tidak dilempari; bot menunggu sampai masuk jangkauan.
   Selagi membidik, bot membaca letak cincinnya, menggeser jari sampai lurus ke bulatan, lalu melepas saat jaraknya pas.
   Kalau semua bulatan di luar jangkauan, ditunggu dulu supaya energinya tidak terbuang.
   Begitu tulisan ketuk muncul langsung ditekan. "Lanjut" di hasil mancing tidak pernah ditekan bot.

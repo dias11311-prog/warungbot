@@ -164,13 +164,15 @@ class HP:
         self._fokus = self._depan = None
         self._mata, self._jari = Cangkang(), Cangkang()
         self._ukuran = None
+        self._mata2, self._antre, self._kembar = Cangkang(), [], True       # mata kedua, untuk layar_kembar
+        self._lama, self._lama_kembar = 0.2, 0.0                            # lama satu tangkapan (detik)
         self._sentuh = Sentuh()
         self._bisa_tahan = None             # Android lama tidak punya `input motionevent`
 
-    def _jepret(self):
+    def _jepret(self, mata=None):
         if self._ukuran:
             try:
-                return self._mata.jalankan("screencap", self._ukuran, 4)
+                return (mata or self._mata).jalankan("screencap", self._ukuran, 4)
             except HPError:
                 self._ukuran = None         # shell bermasalah: pakai cara biasa dulu
                 return su("screencap")
@@ -186,7 +188,57 @@ class HP:
             pass
 
     def layar(self):
-        d = self._jepret()
+        mulai = time.time()
+        a = self._urai(self._jepret())
+        self._lama += 0.3 * (time.time() - mulai - self._lama)
+        return a
+
+    def layar_kembar(self):
+        """Seperti layar(), tapi dua tangkapan berjalan selang-seling supaya jarak antargambarnya separuh.
+
+        Panggil berturut-turut, lalu layar_selesai() begitu tidak perlu lagi.
+        """
+        if not self._kembar or not self._ukuran:
+            return self.layar()
+        if not self._antre:
+            self._tangkap(self._mata)
+            time.sleep(self._lama / 2)
+            self._tangkap(self._mata2)
+        t, mata, hasil = self._antre.pop(0)
+        t.join(8)
+        d, lama = hasil if len(hasil) == 2 else (None, 0)
+        self._tangkap(mata)
+        if d is None:
+            self.layar_selesai()
+            self._kembar = False                # tidak didukung HP ini: kembali ke satu tangkapan
+            return self.layar()
+        self._lama_kembar += 0.2 * (lama - self._lama_kembar) if self._lama_kembar else lama
+        if self._lama_kembar > 1.7 * self._lama:
+            self._kembar = False                # malah saling memperlambat
+            self.layar_selesai()
+        return self._urai(d)
+
+    def _tangkap(self, mata):
+        hasil = []
+
+        def kerja():
+            mulai = time.time()
+            try:
+                d = mata.jalankan("screencap", self._ukuran, 4)
+                hasil.extend((d, time.time() - mulai))
+            except (HPError, TypeError):
+                pass
+        t = threading.Thread(target=kerja, daemon=True)
+        t.start()
+        self._antre.append((t, mata, hasil))
+
+    def layar_selesai(self):
+        """Buang tangkapan yang masih berjalan; gambarnya sudah basi."""
+        while self._antre:
+            self._antre.pop(0)[0].join(8)
+
+    @staticmethod
+    def _urai(d):
         if len(d) < 16:
             raise HPError("screencap kosong (layar mati?)")
         l, t, fmt = struct.unpack("<III", d[:12])
