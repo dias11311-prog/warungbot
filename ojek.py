@@ -3,15 +3,13 @@
 Jalannya selalu lurus dan kameranya tidak berputar, jadi gambar bisa dibuka jadi peta dari atas:
 - titik hilangnya tetap di (1200, 351); tinggi di bawahnya disebut h
 - letak samping v = (x - 1200) / h - c; c = geseran kamera; tepi jalan +-0,885, tiga lajur di -0,59 0 0,59
-- jarak q = 1000 / h, berkurang tetap sekitar 3,9 per detik; bagian depan motor kira-kira di q 2,3
+- jarak q = 1000 / h, berkurang 3,5 per detik di awal sampai 4,3 di akhir; bagian depan motor kira-kira di q 2,3
 Semua angka itu diukur dari rekaman pemain. Koordinat piksel layar 2400x1080.
 """
 import threading
 
 import numpy as np
 
-from baca import potongan
-from layar import abu, cari_teks
 from sampingan import Lomba
 
 X0, Y0 = 1200, 351
@@ -19,10 +17,12 @@ TEPI, LAJUR = 0.885, (-0.59, 0.0, 0.59)
 W = np.arange(-0.9, 0.9001, 0.0125)
 Q = np.arange(1.45, 8.6, 0.05)
 H = 1000 / Q
-LAJU, SAMPING = 3.9, 2.1                    # q per detik; pindah samping per detik (joystick penuh)
+LAJU, SAMPING = 3.6, 2.1                    # q per detik; pindah samping per detik (joystick penuh)
+REMAN, PELAN, CEPAT = 0.55, 5.0, 2.3        # laju selama direm (bagian dari laju penuh); melambat dan melaju lagi per detik
 KAMERA, IKUT = 3.3, 0.515                   # kamera mengejar -0,515 x letak motor, 3,3 per detik
 DEPAN, BELAKANG = 2.45, 1.3                 # benda bisa tertabrak selama ada di antara dua jarak ini
 KOIN = 2.3                                  # jarak saat koin terambil
+UNTUNG = 20                                 # nilai satu koin; bandingkan: lubang 60, kendaraan 400
 SOROT = np.array((0.675, 0.6, 0.43), np.float32)    # arah warna sorot lampu jalan di aspal malam
 GAGANG, JAUH, REM = (289, 909), 105, (2130, 945)
 PANJANG = {"rintangan": 0.45, "kendaraan": 1.3}       # rintangan: lubang dan polisi tidur, selebar satu lajur
@@ -57,6 +57,39 @@ def dari_atas(a, c):
     return ((a[y, x].astype(np.int16) + a[y, x + 2] + a[y - 2, x] + a[y - 2, x + 2]) // 4).astype(np.int16)
 
 
+Q_GARIS = np.arange(2.5, 6.2, 0.02)
+
+
+def garis_putus(a, c):
+    """Terangnya kedua garis putus-putus menurut jarak, untuk mengukur laju motor."""
+    h, hasil = 1000 / Q_GARIS, []
+    y = (Y0 + h).astype(int)
+    terang = lambda v: a[y, (X0 + (v + c) * h).astype(int).clip(0, 2399)].min(1).astype(np.float32)
+    for v in (-0.295, 0.295):
+        g = np.max([terang(v + d) for d in (-0.03, -0.02, -0.01, 0, 0.01, 0.02, 0.03)], 0)
+        hasil.append((g - np.median(terang(v + 0.12)) - 25).clip(0, 60))
+    return np.stack(hasil)
+
+
+def laju_garis(lama, baru, dt, kira):
+    """Laju motor dari geseran garis putus-putus di antara dua gambar, atau None kalau tidak jelas.
+
+    Hanya dicari di sekitar `kira`: kendaraan yang sedang diikuti diam di layar dan mudah dikira garis jalan.
+    """
+    if not 0.04 < dt < 0.3:
+        return None
+    nilai = []
+    for n in range(int(0.72 * kira * dt / 0.02), int(min(1.35 * kira * dt, 1.3) / 0.02) + 2):
+        x, y = lama[:, n:], baru[:, :baru.shape[1] - n]
+        nilai.append((float((x * y).sum() / (np.sqrt((x * x).sum() * (y * y).sum()) + 1)), n))
+    if not nilai or max(nilai)[0] < 0.8:
+        return None
+    n = max(nilai)[1]
+    if n in (nilai[0][1], nilai[-1][1]):    # masih menanjak di ujung: puncaknya di luar
+        return None
+    return n * 0.02 / dt
+
+
 def runtun(m):
     """[(awal, akhir)] deretan True."""
     i = np.flatnonzero(np.diff(np.concatenate(([0], m.astype(np.int8), [0]))))
@@ -78,12 +111,30 @@ def warna_aspal(b, ingat):
     if ingat is None:
         return kini
     ingat.append(kini)
-    del ingat[:-15]
-    return np.median(ingat, 0)
+    del ingat[:-45]                         # sekitar 6 detik: selagi mengerem, rintangan lama berada di jarak yang sama
+    return np.median(ingat[-1::-2] if len(ingat) > 20 else ingat, 0)
 
 
-def lihat(a, c, p=None, ingat=None):
-    """Isi jalan dari satu gambar: (benda, koin). benda: [{jenis, v0, v1, q}], koin: [(v, q)]."""
+def pengendara(a, c, v, q, aspal):
+    """Di atas bulatan kuning ada orangnya? Koin melayang sendirian, motor kuning selalu ada pengendaranya."""
+    h = 1000 / q
+    x, y = X0 + (v + c) * h, Y0 + h
+    y0, y1, x0, x1 = (int(n) for n in (y - 0.29 * h, y - 0.11 * h, x - 0.045 * h, x + 0.045 * h + 1))
+    r = a[max(0, y0):y1, max(0, x0):x1].astype(np.int16)
+    if not r.size:
+        return False
+    jalan = aspal[int(np.abs(H - 0.8 * h).argmin())]
+    # Bajunya gelap dari pinggang sampai helm. Trotoar di pinggir belang putih, jadi tidak ikut lolos.
+    if jalan[2] > jalan[0] + 12:            # malam: aspalnya sendiri sudah gelap
+        return bool((r.max(2) < 0.62 * jalan.max()).mean() > 0.72)
+    return bool((r.max(2) < jalan.max() - 14).mean() > 0.55)
+
+
+def lihat(a, c, p=None, ingat=None, awal=False):
+    """Isi jalan dari satu gambar: (benda, koin). benda: [{jenis, v0, v1, q}], koin: [(v, q)].
+
+    awal: tulisan "MULAI!" mungkin masih melintang di tengah layar, jadi daerahnya diabaikan.
+    """
     b = dari_atas(a, c)
     aspal, dasar = warna_aspal(b, ingat)[:, :, None]
     d = b - aspal
@@ -106,6 +157,11 @@ def lihat(a, c, p=None, ingat=None):
         beda &= kotak_rata(emas, 2, 3) < 0.04
         kuning &= ~((np.abs(W - p) < 0.42)[None] & ((H > 385) & (H < 470))[:, None])
     dalam = np.abs(W) < 0.84
+    if awal:
+        x = X0 + (W[None] + c) * H[:, None]
+        tulisan = (np.abs(x - 1165) < 255) & ((H > 180) & (H < 345))[:, None]
+        beda &= ~tulisan
+        kuning &= ~tulisan
     benda, koin = [], []
 
     # Polisi tidur: garis kuning yang memenuhi lajurnya. Selalu ada satu lajur yang kosong.
@@ -142,7 +198,12 @@ def lihat(a, c, p=None, ingat=None):
         luar = beda[i0:i1, max(0, j - 18):j + 19] & ~kuning[i0:i1, max(0, j - 18):j + 19]
         if 0.05 <= lebar * 0.0125 <= 0.24 and luar.mean() < 0.3:
             v, q = float(W[j0] + xx.mean() * 0.0125), float(Q[i0] + yy.mean() * 0.05)
-            koin.append(((v + c) * 0.95 - c, q))
+            if pengendara(a, c, (v + c) * 0.95 - c, q, aspal[:, 0]):        # badan motor kuning, bukan koin
+                benda.append({"jenis": "kendaraan", "v0": v - 0.17, "v1": v + 0.17, "q": max(1.45, q - 0.15)})
+                h = 1000 / q                # pengendaranya sudah terhitung
+                beda &= ~((np.abs((W[None] + c) * H[:, None] - (v + c) * h) < 0.17 * h) & ((H > 0.6 * h) & (H < 1.15 * h))[:, None])
+            else:
+                koin.append(((v + c) * 0.95 - c, q))
             beda[max(0, i0 - 2):i1 + 3, max(0, j0 - 2):j1 + 2] = False
         sisa[:i1 + 1, j0:j1] = 0
 
@@ -211,47 +272,86 @@ def letak_motor(a, c, tebak):
 
 
 class Jalur:
-    """Ingatan tentang benda di jalan, supaya tetap tahu waktu tibanya walau sebentar tertutup."""
+    """Ingatan tentang benda di jalan. Letaknya disimpan sebagai jarak q dari kamera; "u" = laju bendanya sendiri.
+
+    Lubang, polisi tidur, dan koin diam (u = 0). Kendaraan searah sekitar +1,8 dan yang berlawanan sekitar -1,7,
+    jadi seberapa cepat mendekatnya tergantung laju motor kita saat itu (termasuk waktu mengerem).
+    """
 
     def __init__(self):
-        self.benda, self.koin, self.laju, self.t = [], [], LAJU, None
+        self.benda, self.koin, self.t = [], [], None
+        self.v, self.penuh, self.jarak = LAJU, LAJU, 0.0    # laju sekarang, laju tanpa rem, jarak yang sudah ditempuh
 
-    def maju(self, t):
-        if self.t is not None:
-            for o in self.benda + self.koin:
-                o["q"] -= o["laju"] * (t - self.t)
-        self.t = t
+    def _laju(self, dt, rem):
+        """(laju rata-rata selama dt, laju sesudahnya) menurut fisika motornya."""
+        tuju = self.penuh * REMAN if rem else self.penuh
+        baru = max(tuju, self.v - PELAN * dt) if tuju < self.v else min(tuju, self.v + CEPAT * dt)
+        return (self.v + baru) / 2, baru
+
+    def maju(self, t, rem=False, terukur=None):
+        """Majukan semua benda ke waktu t. terukur: laju motor dari garis putus-putus jalan, atau None."""
+        if self.t is None:
+            self.t = t
+            return
+        dt = max(0.0, t - self.t)
+        rata, baru = self._laju(dt, rem)
+        if terukur is not None:
+            rata, baru = terukur, min(6.0, max(0.0, baru + 0.7 * (terukur - rata)))
+            if not rem and abs(terukur - self.penuh) < 0.5:
+                self.penuh += 0.15 * (terukur - self.penuh)
+        self.v, self.t = baru, t
+        self.jarak += rata * dt
+        for o in self.benda + self.koin:
+            o["q"] -= (rata - o["u"]) * dt
+
+    def _laju_benda(self, o):
+        """Perkirakan laju kendaraan dari catatan letaknya di jalan."""
+        r = o["catat"]
+        lama = r[-1][0] - r[0][0]
+        if len(r) < 3 or lama < 0.22:
+            return
+        t, s = np.array(r).T
+        u = float(np.polyfit(t - t[0], s, 1)[0])
+        dekat = min((1.8, -1.7), key=lambda m: abs(m - u))
+        yakin = min(1.0, lama / 0.7)
+        o["u"], o["pasti"] = min(2.6, max(-2.8, yakin * u + (1 - yakin) * dekat)), True
 
     def _cocok(self, daftar, lihat, t, benda, c):
-        baru, dekat = [], lambda o: 0.45 + 0.05 * o["q"] + 0.5 * (o["n"] == 1)
+        baru = []
         for n in sorted(lihat, key=lambda n: n["q"]):
-            calon = [o for o in daftar if o["t"] < t and abs(o["q"] - n["q"]) < dekat(o) and
+            def jauh(o):
+                pilihan = [o["q"]]
+                if o["jenis"] == "kendaraan" and not o["pasti"]:    # belum tahu arahnya: dua-duanya mungkin
+                    pilihan += [o["q"] + u * (t - o["t"]) for u in (1.8, -1.7)]
+                return min(abs(q - n["q"]) for q in pilihan)
+            calon = [o for o in daftar if o["t"] < t and jauh(o) < 0.4 + 0.05 * o["q"] and
+                     not (o["jenis"] == "kendaraan" and o["n"] > 3 and n["jenis"] == "rintangan") and     # melewati lubang
                      (abs(o["v"] - n["v"]) < 0.17 if n["jenis"] == "koin" else min(o["v1"], n["v1"]) - max(o["v0"], n["v0"]) > 0.08)]
             if not calon:
                 if n["q"] > 2.8:            # yang muncul tiba-tiba di dekat motor cuma tulisan atau panah
-                    baru.append({**n, "laju": self.laju, "t": t, "n": 1, "awal": (t, n["q"]), "hilang": 0})
+                    baru.append({**n, "u": 0.0, "pasti": n["jenis"] != "kendaraan", "t": t, "n": 1, "hilang": 0,
+                                 "catat": [(t, n["q"] + self.jarak)]})
                 continue
-            o = min(calon, key=lambda o: abs(o["q"] - n["q"]) + 0.3 * (o["jenis"] != n["jenis"]))
+            o = min(calon, key=lambda o: jauh(o) + 0.3 * (o["jenis"] != n["jenis"]))
+            if n["jenis"] == "kendaraan" and n["q"] < 1.7:          # ujungnya sudah lewat tepi bawah layar
+                o["t"], o["hilang"] = t, 0
+                continue
             # Makin dekat makin jelas: jenis dan lebar terbaru yang dipakai.
             if o["jenis"] == n["jenis"] == "kendaraan" and o["n"] > 1:
                 o["v0"], o["v1"] = 0.5 * (o["v0"] + n["v0"]), 0.5 * (o["v1"] + n["v1"])
             else:
+                if o["jenis"] != n["jenis"]:
+                    o["u"], o["pasti"], o["catat"] = 0.0, n["jenis"] != "kendaraan", []
                 o.update({k: n[k] for k in ("v0", "v1", "v", "jenis") if k in n})
             o["q"] += 0.7 * (n["q"] - o["q"])
             o["t"], o["n"], o["hilang"] = t, o["n"] + 1, 0
-            dt = t - o["awal"][0]
-            if dt > 0.3:
-                r = (o["awal"][1] - n["q"]) / dt
-                if n["jenis"] == "kendaraan":
-                    o["laju"] = min(7.0, max(0.5, r))
-                elif 0.5 < r < 5.2 and o["n"] >= 5 and n["q"] < 5.5:
-                    self.laju += 0.1 * (r - self.laju)
-                if dt > 0.7:                # laju dihitung dari pengamatan yang belum lama
-                    o["awal"] = (t - 0.35, n["q"] + r * 0.35)
-            if n["jenis"] != "kendaraan":
-                o["laju"] = self.laju
+            if n["jenis"] == "kendaraan":
+                o["catat"] = [k for k in o["catat"] if t - k[0] < 1.0] + [(t, n["q"] + self.jarak)]
+                self._laju_benda(o)
         for o in daftar:
-            if o["t"] < t and 2.9 < o["q"] < 7:
+            if o["jenis"] == "kendaraan" and t - o["t"] > 0.9 and o["q"] > 1.9:
+                o["hilang"] = 3             # sudah lama tidak kelihatan
+            elif o["t"] < t and 2.9 < o["q"] < 7:
                 u = (o["v0"], o["v1"]) if "v0" in o else (o["v"], o["v"])
                 # Tertutup kendaraan di depannya? Dihitung di kolom layar, karena kendaraannya tinggi.
                 tutup = any(b["q"] + 0.2 < o["q"] < 3 * b["q"] and b["jenis"] == "kendaraan" and
@@ -259,69 +359,104 @@ class Jalur:
                             for b in benda)
                 o["hilang"] += 0.34 if tutup else 1
         habis = lambda o: 1.6 if o["jenis"] == "koin" else BELAKANG - PANJANG[o["jenis"]]
-        return [o for o in daftar + baru if o["hilang"] < 3 and o["q"] > habis(o) and not (o["n"] == 1 and t - o["t"] > 0.2)]
+        return [o for o in daftar + baru if o["hilang"] < 3 and o["q"] > habis(o) and not (o["n"] == 1 and t - o["t"] > 0.3)]
 
-    def isi(self, t, benda, koin, c=0.0):
-        self.maju(t)
+    def isi(self, t, benda, koin, c=0.0, rem=False, terukur=None):
+        self.maju(t, rem, terukur)
         self.koin = self._cocok(self.koin, [{"jenis": "koin", "v": v, "q": q} for v, q in koin], t, benda, c)
-        # Koin yang masih jauh sempat dikira benda.
-        self.benda = [o for o in self._cocok(self.benda, benda, t, benda, c) if not (
-            o["jenis"] == "kendaraan" and o["t"] < t and o["v1"] - o["v0"] < 0.36 and
-            any(abs(k["v"] - (o["v0"] + o["v1"]) / 2) < 0.18 and abs(k["q"] - o["q"]) < 0.9 for k in self.koin))]
+        self.benda = self._cocok(self.benda, benda, t, benda, c)
+        # Benda bergerak yang terlihat di tempat koin berarti memang kendaraan.
+        self.koin = [k for k in self.koin if not any(
+            o["jenis"] == "kendaraan" and o["n"] > 1 and o["v0"] - 0.05 < k["v"] < o["v1"] + 0.05 and -0.5 < k["q"] - o["q"] < 0.9
+            for o in self.benda)]
 
 
 LETAK = np.arange(-6, 7) * 0.105            # pilihan letak samping, satu langkah = 0,05 detik joystick penuh
 LANGKAH = 0.105 / SAMPING
+# Pilihan mengerem: (mulai, lama) dalam detik. Yang mulainya 0 berarti rem diinjak sekarang.
+REM_PILIHAN = ((0, 0), (0, 0.2), (0, 0.45), (0, 0.8), (0, 1.3), (0, 2.0), (0.25, 0.4), (0.25, 1.0), (0.6, 0.4), (0.6, 1.0), (1.0, 1.0))
 
 
-def rencana(p, jalur, awal, detik=1.9):
-    """(jalan terbaik [(waktu, letak)], bahaya) mulai dari letak p, `awal` detik sesudah gambar diambil."""
+def _tempuh(jalur, rem, awal, n):
+    """Jarak tempuh dan laju motor tiap langkah untuk semua pilihan rem: dua larik (pilihan, langkah)."""
+    mulai, lama = np.array(REM_PILIHAN).T
+    v, d = np.full(len(mulai), jalur.v), np.zeros(len(mulai))
+
+    def maju(v, diinjak, dt):
+        tuju = np.where(diinjak, jalur.penuh * REMAN, jalur.penuh)
+        return np.where(tuju < v, np.maximum(tuju, v - PELAN * dt), np.minimum(tuju, v + CEPAT * dt))
+    w = maju(v, rem, awal)                  # perintah baru belum berlaku
+    d, v = d + (v + w) / 2 * awal, w
+    D, V = [d], [v]
+    for i in range(n):
+        s = i * LANGKAH
+        w = maju(v, (s >= mulai) & (s < mulai + lama), LANGKAH)
+        d, v = d + (v + w) / 2 * LANGKAH, w
+        D.append(d)
+        V.append(v)
+    return np.stack(D, 1), np.stack(V, 1)
+
+
+def rencana(p, jalur, awal, rem=False, boleh_rem=True, detik=2.0):
+    """(jalan terbaik [(waktu, letak)], injak rem sekarang?, bahaya) dari letak p, `awal` detik sesudah gambar diambil.
+
+    Dicari bersamaan: ke mana menyamping dan kapan mengerem.
+    """
     n = int(detik / LANGKAH)
     t = awal + np.arange(n + 1) * LANGKAH
-    rugi = np.zeros((n + 1, len(LETAK)), np.float32)
-    rugi += 0.001 * np.abs(LETAK)
-    for o in jalur.benda:
-        if o["n"] < 2 and o["q"] > 3.4:
-            continue
-        q = o["q"] - o["laju"] * t
-        kena = (q < DEPAN) & (q + PANJANG[o["jenis"]] > BELAKANG)
-        # Makin jauh waktunya makin belum pasti: jaga jarak waktu sedikit di depan.
-        dekat = (q < DEPAN + 0.45) & (q + PANJANG[o["jenis"]] > BELAKANG - 0.25)
-        sela = np.maximum(o["v0"] - LETAK, LETAK - o["v1"])         # negatif = di dalam benda
-        berat = 60 if o["jenis"] == "rintangan" else 100
-        rugi += np.outer(kena, berat * (sela < 0.12)) + np.outer(dekat, 0.25 * berat * (sela < 0.12) + 1.5 * (sela < 0.2))
-    for o in jalur.koin:
-        i = int(round((o["q"] - KOIN) / max(0.5, o["laju"]) / LANGKAH - awal / LANGKAH))
-        if 0 <= i <= n and (o["n"] >= 2 or i < n // 2):
-            jarak = np.abs(LETAK - o["v"])
-            for s, b in ((-1, 0.25), (0, 0.5), (1, 0.25)):
-                if 0 <= i + s <= n:
-                    rugi[i + s] -= b * (12 * (jarak < 0.12) + 5 * ((jarak >= 0.12) & (jarak < 0.2)))
+    D, V = _tempuh(jalur, rem, awal, n)
+    if not boleh_rem:
+        D, V = D[:1], V[:1]
     m = len(LETAK)
+    rugi = np.zeros((len(D), n + 1, m), np.float32)
+    rugi += 0.001 * np.abs(LETAK)
+    pasti = np.linspace(1, 0.7, n + 1)      # yang jauh waktunya belum tentu
+    for o in jalur.benda:
+        if o["n"] < 2 and o["q"] > 3.4 and o["jenis"] == "rintangan" and o["q"] > 7:
+            continue
+        lubang = o["jenis"] == "rintangan"
+        sela = np.maximum(o["v0"] - LETAK, LETAK - o["v1"])         # negatif = di dalam benda
+        berat = 60 if lubang else 400       # menabrak kendaraan langsung mengakhiri perjalanan
+        laju = (o["u"],) if o["pasti"] else (1.8, -1.7)
+        for u in laju:
+            q = o["q"] - D + u * t
+            ujung = q + PANJANG[o["jenis"]]
+            kena = (q < DEPAN) & (ujung > BELAKANG)
+            dekat = (q < DEPAN + (0.3 if lubang else 0.6)) & (ujung > BELAKANG - 0.25)
+            b = berat * pasti / len(laju) * (0.6 if o["n"] < 2 else 1)
+            rugi += (kena * b)[..., None] * (sela < 0.1)
+            rugi += (dekat * b * 0.2)[..., None] * (sela < 0.1) + (dekat * (1.5 if lubang else 5.0))[..., None] * (sela < 0.2)
+    baris = np.arange(len(D))
+    for o in jalur.koin:
+        i = (o["q"] - KOIN - D <= 0).argmax(1)                      # saat koinnya sampai di motor
+        ada = (o["q"] - KOIN - D[:, -1] <= 0) & (o["q"] > KOIN)
+        jarak = np.abs(LETAK - o["v"])
+        untung = UNTUNG * (jarak < 0.12) + UNTUNG / 2 * ((jarak >= 0.12) & (jarak < 0.2))
+        for s, b in ((-1, 0.25), (0, 0.5), (1, 0.25)):
+            rugi[baris, (i + s).clip(0, n)] -= (b * ada * (1 if o["n"] > 1 else 0.6))[:, None] * untung
     i0 = int(np.abs(LETAK - p).argmin())
-    nilai = np.zeros((n + 1, m), np.float32)
-    pilih = np.zeros((n + 1, m), np.int8)
-    nilai[n] = rugi[n]
+    nilai = rugi[:, n].copy()
+    pilih = np.zeros((n, len(D), m), np.int8)
+    besar = np.float32(1e9)
     for i in range(n - 1, -1, -1):
-        k = np.full((3, m), 1e9, np.float32)
+        k = np.full((3, len(D), m), besar, np.float32)
         geser = 0.05 + 0.004 * i            # lebih baik pindah lebih awal daripada mepet
-        k[0] = nilai[i + 1]
-        k[1, :-1] = nilai[i + 1][1:] + geser
-        k[2, 1:] = nilai[i + 1][:-1] + geser
+        k[0] = nilai
+        k[1, :, :-1] = nilai[:, 1:] + geser
+        k[2, :, 1:] = nilai[:, :-1] + geser
         pilih[i] = k.argmin(0)
-        nilai[i] = rugi[i] + k.min(0)
-    jalan, j = [(float(t[0]), float(LETAK[i0]))], i0
-    for i in range(n):
-        j += (0, 1, -1)[pilih[i, j]]
-        jalan.append((float(t[i + 1]), float(LETAK[j])))
-    # Bahaya: jalan terbaiknya pun tetap kena.
-    bahaya = None
-    for i, (_, v) in enumerate(jalan):
-        r = float(rugi[i, int(np.abs(LETAK - v).argmin())])
-        if r >= 20:
-            bahaya = i * LANGKAH
-            break
-    return jalan, bahaya
+        nilai = rugi[:, i] + k.min(0)
+    lama = np.array([r[1] for r in REM_PILIHAN])[:len(D)]
+    akhir = nilai[:, i0] + np.where(lama > 0, 2.0 + 2.0 * lama, 0) - 1.0 * (rem & (np.array(REM_PILIHAN)[:len(D), 0] == 0) & (lama > 0))
+    r = int(akhir.argmin())
+    jalan, j, bahaya = [(float(t[0]), float(LETAK[i0]))], i0, None
+    for i in range(n + 1):
+        if bahaya is None and rugi[r, i, j] >= 20:
+            bahaya = i * LANGKAH            # jalan terbaiknya pun tetap kena
+        if i < n:
+            j += (0, 1, -1)[pilih[i, r, j]]
+            jalan.append((float(t[i + 1]), float(LETAK[j])))
+    return jalan, bool(lama[r] > 0 and REM_PILIHAN[r][0] == 0), bahaya
 
 
 class Setir:
@@ -436,6 +571,7 @@ class Ojek(Lomba):
         setir, jalur, aspal = Setir(m.hp, jam), Jalur(), []
         p, c_lama, t_lama, mulai, hilang, ditekan = 0.0, None, None, None, 0, 0.0
         beda_kamera, self.jejak, self.melawan = 0, [], 0
+        garis_lama = None
         gambar = 0
         try:
             while m.jalan:
@@ -475,11 +611,11 @@ class Ojek(Lomba):
                     if beda_kamera >= 3:
                         p, beda_kamera = k, 0
                     self._periksa_jari(setir, t, k)
-                c_lama, t_lama = c, t
-                benda, koin = lihat(a, c, p, aspal)
-                if kini - mulai < 0.9:      # tulisan "MULAI!" melintang di jalan, mirip kendaraan
-                    benda = [o for o in benda if o["jenis"] == "rintangan"]
-                jalur.isi(t, benda, koin, c)
+                garis = garis_putus(a, c)
+                laju = laju_garis(garis_lama, garis, t - t_lama, jalur._laju(t - t_lama, setir.rem)[0]) if garis_lama is not None and kini - mulai > 1.2 else None
+                c_lama, t_lama, garis_lama = c, t, garis
+                benda, koin = lihat(a, c, p, aspal, kini - mulai < 1.1)
+                jalur.isi(t, benda, koin, c, setir.rem, laju)
                 self._setir(setir, jalur, p, t, sisa)
         finally:
             setir.lepas()
@@ -492,9 +628,7 @@ class Ojek(Lomba):
     def _setir(self, setir, jalur, p, t, sisa):
         awal = self.m.jam.time() - t + self.TELAT
         kini = min(0.66, max(-0.66, p + setir.geseran(t, t + awal, self.TELAT)))
-        jalan, bahaya = rencana(kini, jalur, awal)
-        # Rem hanya kalau memang tidak ada celah dan waktunya masih banyak.
-        rem = bahaya is not None and bahaya < 0.9 and sisa > 0.12
+        jalan, rem, _ = rencana(kini, jalur, awal, setir.rem, sisa > 0.12)
         setir.injak(rem)
         v = [q for _, q in jalan]
         beda = np.diff(v)
@@ -530,262 +664,15 @@ class Ojek(Lomba):
                 self.jejak = None
 
 
-def rupiah(n):
-    return f"Rp{n:,}".replace(",", ".") if n else "tidak terbaca"
-
-
 class OjekHP:
-    """Aplikasi OjekKampung di HP: terima order di malam hari, dan isi bensin kalau tangkinya kosong."""
+    """Aplikasi OjekKampung di HP: isi bensin kalau tangkinya kosong. Ordernya tetap pemain yang pilih."""
     nama = "aplikasi ojek"
     KIRI, KANAN = 940, 1445
-    IKON_HP, BERANDA, TUTUP = (2190, 700), (1200, 997), (1370, 997)
-    BUKA, SELESAI = 17 * 60, 21 * 60 + 20   # jam narik di game 17.00 sampai 21.30
-    ENERGI = 11                             # energi yang terpakai tiap order
-    DIAM = 5                                # detik Pak Misran berdiri diam sebelum HP-nya dibuka
 
     def __init__(self, mesin):
         self.m = mesin
         self.sisa = None                    # isi tangki yang terakhir terbaca
         self.lagi, self.gagal, self.digulung = 0.0, 0, None
-        self.habis = False                  # tanggal game saat ordernya sudah habis (False = belum)
-        self.tunda, self.dibuka, self.gagal_terima = 0.0, False, 0
-        self.terlihat = self.diterima = -1e9
-        self.hari_daftar = False
-        self._mulai_cari(True)
-        self.diam = None                    # (gambar kecil, sejak kapan tidak berubah)
-
-    # ---------- terima order ----------
-    def boleh(self):
-        """Terima order sendiri? Hanya sesudah keluar warung, dan energinya masih cukup."""
-        m = self.m
-        e = m.energi.akhir
-        return m.cfg["terima_ojek"] and m.cfg["sampingan"] and "ojek" not in m.cfg["game_mati"] and m.tempat == "luar" and \
-            m.jam.time() >= self.tunda and (e is None or e >= m.cfg["energi_min_kerja"])
-
-    def tombol_terima(self, a):
-        """Titik semua tombol biru "Terima order" yang terlihat utuh, dari atas ke bawah."""
-        r = a[200:945].astype(np.int16)
-        biru = (r[..., 2] > 200) & (r[..., 0] < 80) & (r[..., 1] > 90) & (r[..., 1] < 160)
-        ujung = (biru[:, 968:1000].mean(1) > 0.8) & (biru[:, 1390:1420].mean(1) > 0.8)
-        # Di atasnya kartu putih; kartu pengemudi yang juga biru tidak begitu.
-        return [(1200, 200 + int(y0 + y1) // 2) for y0, y1 in runtun(ujung)
-                if 56 <= y1 - y0 <= 84 and y0 > 14 and (r[y0 - 14:y0 - 7, 980:1420].min(2) > 200).mean() > 0.8]
-
-    def harga(self, a, tombol):
-        """[(harga, y)] kartu yang harganya terlihat, dari atas. Harga 0 = kartunya jelas ada tapi tidak terbaca."""
-        r = a[200:945, 1270:1452].astype(np.int16)
-        biru = (r[..., 2] - r[..., 0] > 90) & (r[..., 0] < 120) & (r[..., 2] > 120) & (r[..., 1] < 130)
-        putih = (a[200:945, 1225:1250].min(2) > 215).mean(1)            # kartunya, di kiri harga
-        hasil = []
-        for y0, y1 in runtun(biru[:, 60:].sum(1) > 2):
-            if 12 <= y1 - y0 <= 32 and putih[y0:y1].mean() > 0.7 and y0 >= 24 and y1 + 14 <= len(r):
-                h, y = self._angka_harga(255.0 - r[max(0, y1 - 34):y1 + 14, :, 0]), 200 + int(y0 + y1) // 2
-                if h or self._tombolnya(y, tombol):
-                    hasil.append((h, y))
-        return hasil
-
-    @staticmethod
-    def _tombolnya(y, tombol):
-        """Tombol milik kartu yang harganya di baris y, atau None."""
-        return next((t for t in tombol if 250 < t[1] - y < 520), None)
-
-    def _angka_harga(self, g):
-        """Baca "Rp21.000" (rata kanan) dari gambar gelap-terang g; 0 kalau meragukan."""
-        t = self.m.bawaan.harga
-        nama = list(t)                      # "0".."9", lalu huruf p dari "Rp"
-        T = np.stack([v[:, :20].ravel() for v in t.values()])
-        T = T - T.mean(1, keepdims=True)
-        T /= np.linalg.norm(T, axis=1, keepdims=True)
-
-        def mirip_huruf(x, y):
-            k = g[y:y + 34, max(0, round(x)):round(x) + 20]
-            if k.shape != (34, 20) or k.std() < 12:
-                return np.zeros(len(nama))
-            k = k.ravel() - k.mean()
-            return T @ k / np.linalg.norm(k)
-        angka = [i for i, c in enumerate(nama) if c != "p"]
-        # Letak tepatnya dicari dari tiga angka terakhir.
-        n, x, y = max((sum(mirip_huruf(x + 19.8 * i, y)[angka].max() for i in range(3)), x, y)
-                      for x in range(104, 113) for y in range(0, g.shape[0] - 33))
-        if n < 3 * 0.6:
-            return 0
-        s = "".join(nama[angka[int(mirip_huruf(x + 19.8 * i, y)[angka].argmax())]] for i in range(3))
-        x -= 9
-        for _ in range(3):
-            x -= 19.8
-            v = max((mirip_huruf(x + d, y) for d in (-1, 0, 1)), key=lambda v: v.max())
-            satu, dua = np.argsort(v)[:-3:-1]
-            if nama[satu] == "p":
-                break
-            if v[satu] < 0.6 or v[satu] - v[dua] < 0.04:
-                return 0
-            s = nama[satu] + s
-        return int(s) if len(s) > 3 else 0
-
-    def ikon(self, a):
-        """Titik ikon OjekKampung di layar depan HP, atau None."""
-        r = a[290:945:4, 930:1470:4].astype(np.int16)
-        t = self.m.bawaan.judul_["ikon ojek"][2]
-        h, w = t.shape
-        for x, y, p in potongan((r[..., 2] > 170) & (r[..., 0] < 100) & (r[..., 1] < 175) & (r[..., 2] - r[..., 0] > 100)):
-            if 14 <= p.shape[0] <= 30 and 14 <= p.shape[1] <= 30:
-                cx, cy = 930 + x * 4 + p.shape[1] * 2, 290 + y * 4 + p.shape[0] * 2
-                area = abu(a[cy - h // 2 - 10:cy + h // 2 + 10, cx - w // 2 - 10:cx + w // 2 + 10])
-                if cari_teks(area, t) > 0.75:
-                    return cx, cy
-        return None
-
-    def cek_ditutup(self):
-        """Pemain menutup sendiri aplikasi ojeknya: jangan direbut."""
-        kini = self.m.jam.time()
-        if self.boleh() and not self.nihil and kini - self.terlihat < 20 and self.terlihat > self.diterima:
-            self.terlihat, self.tunda = -1e9, kini + 600
-            self.m.catat("aplikasi ojek ditutup, terima order berhenti dulu 10 menit")
-
-    def buka(self, a):
-        """Dipanggil selagi di luar warung. True kalau HP-nya dibuka untuk narik ojek."""
-        m, kini = self.m, self.m.jam.time()
-        kecil = abu(a[400:800:8, 800:1700:8])
-        if self.diam is None or np.median(np.abs(kecil - self.diam[0])) > 3:
-            self.diam = (kecil, kini)
-        if not self.boleh() or kini - self.diam[1] < self.DIAM or kini - self.diterima < 20 or \
-                (self.habis is not False and self.habis is m.harian.hari):
-            return False
-        jam = m.harian.jam(a)
-        if jam is None or not self.BUKA <= jam <= self.SELESAI:
-            return False
-        m.catat("sudah di luar warung dan jam narik, buka OjekKampung")
-        self.diam = None
-        m.hp.ketuk(*self.IKON_HP)
-        tunggu, b = m.belanja._tunggu, m.bawaan
-        a = tunggu(lambda a: b.ada_judul(a, "tutup hp"), 4)
-        for n in range(4):
-            if a is None:
-                break
-            m.jam.sleep(0.5)                # HP-nya masih bergerak
-            a = m._frame()
-            if a is None or self.kenal(a):
-                break
-            titik = self.ikon(a)
-            if titik:
-                m.hp.ketuk(*titik)
-                a = tunggu(self.kenal, 4)
-                break
-            if n == 0:
-                m.hp.ketuk(*self.BERANDA)
-            else:
-                m.hp.seret(1200, 780, 1200, 460, 400)
-            m.jam.sleep(0.4)
-            a = m._frame()
-        if a is not None and self.kenal(a):
-            self.dibuka, self.terlihat = True, m.jam.time()
-            self._mulai_cari(True)
-            return True
-        m.catat("OjekKampung tidak ketemu di HP, dicoba lagi 15 menit lagi")
-        self.tunda = m.jam.time() + 900
-        self._tutup()
-        return True
-
-    def _tutup(self):
-        m = self.m
-        self.dibuka, self.terlihat = False, -1e9
-        for _ in range(4):
-            a = m._frame()
-            if a is None or not m.bawaan.ada_judul(a, "tutup hp"):
-                return
-            m.hp.ketuk(*self.TUTUP)
-            m.jam.sleep(0.8)
-
-    def terima(self, a):
-        """Terima order yang paling mahal: sekali gulung untuk melihat semua harga, lalu cari yang tertinggi."""
-        m = self.m
-        m.status = "ojek: mencari order termahal"
-        kecil = abu(a[210:940:10, 960:1430:10])
-        m.jam.sleep(0.2)
-        a = m._frame()
-        if a is None or not self.kenal(a) or np.abs(abu(a[210:940:10, 960:1430:10]) - kecil).mean() > 1.5:
-            return                          # masih bergulir
-        tombol = self.tombol_terima(a)
-        kartu = self.harga(a, tombol)
-        self._urutkan(kartu)
-        if self.turun >= 70 and tombol:     # daftarnya tidak masuk akal: jangan berputar-putar terus
-            return self._ambil(tombol[0], 0)
-        if self.daftar:
-            dicari = max(self.daftar)
-            for h, y in sorted(kartu, reverse=True):
-                if h < dicari:
-                    break
-                if self._tombolnya(y, tombol):
-                    return self._ambil(self._tombolnya(y, tombol), h)
-                if y > 440:                 # tombolnya masih di bawah layar: naikkan kartunya
-                    return self._gulung(min(300, round((y - 340) / 1.25)), 900)
-            # Letaknya di daftar sudah diketahui: langsung ke arah sana.
-            sini = [self.daftar.index(h) for h, _ in kartu if self.daftar.count(h) == 1]
-            if sini and not self.penuh and self.turun == 0:
-                self.arah = 1 if self.daftar.index(dicari) > sini[0] else -1
-        mentok = self.layar_lama is not None and np.abs(kecil - self.layar_lama).mean() < 2
-        if not mentok:
-            self.layar_lama = kecil
-            return self._gulung(260 * self.arah, 500)
-        # Sampai di ujung daftar. Satu lintasan penuh berarti semua harga sudah terlihat.
-        if self.penuh:
-            self.daftar = self.dilihat[::self.arah]
-            if not self.daftar:
-                self.nihil = True
-                if self.dibuka:
-                    self.habis = m.harian.hari
-                    m.catat("order ojek malam ini sudah habis")
-                    self._tutup()
-                return
-            m.catat("harga order ojek: " + ", ".join(rupiah(h) for h in sorted(self.daftar, reverse=True)))
-        self.arah, self.penuh, self.layar_lama = -self.arah, True, None
-        self.dilihat, self.kartu_lama = [], []
-        self._urutkan(kartu)
-
-    def _urutkan(self, kartu):
-        """Catat kartu yang baru muncul. Kartu lama cuma bisa bergeser melawan arah gulungan."""
-        lama = list(self.kartu_lama)
-        for h, y in kartu[::self.arah]:
-            sama = [k for k in lama if k[0] == h and (k[1] - y) * self.arah > -8]
-            if sama:
-                lama.remove(sama[0])
-            else:
-                self.dilihat.append(h)
-        self.kartu_lama = kartu
-
-    def _gulung(self, jauh, ms):
-        self.turun += 1
-        tengah = 660
-        self.m.hp.seret(1200, tengah + jauh // 2, 1200, tengah - jauh // 2, ms)
-        self.m.jam.sleep(0.4)
-
-    def _ambil(self, titik, harga):
-        m = self.m
-        m.hp.ketuk(*titik)
-        if m.belanja._tunggu(lambda a: not self.kenal(a), 4) is None:
-            self.gagal_terima += 1
-            if self.gagal_terima >= 3:
-                self.gagal_terima, self.tunda = 0, m.jam.time() + 600
-                m.catat("order ojek tidak mau diterima, cek HP. Dicoba lagi 10 menit lagi", True)
-                if self.dibuka:
-                    self._tutup()
-            self.sisa = self.digulung = None        # mungkin bensinnya habis: lihat lagi kartunya
-            return
-        self.diterima, self.gagal_terima, self.dibuka = m.jam.time(), 0, True
-        if self.daftar and harga in self.daftar:
-            self.daftar.remove(harga)
-        if m.energi.akhir is not None:
-            m.energi.akhir = max(0, m.energi.akhir - self.ENERGI)
-        m.catat("ojek: order diterima" + (", " + rupiah(harga) if harga else ""))
-        m.jam.sleep(0.5)
-
-    def _mulai_cari(self, lupa=False):
-        """Aplikasinya baru terbuka. Harga tertinggi yang sudah diketahui tetap dipakai malam itu."""
-        if lupa or self.hari_daftar is not self.m.harian.hari:
-            self.daftar, self.hari_daftar = None, self.m.harian.hari
-        self.turun, self.buntu, self.nihil, self.layar_lama = 0, 0, False, None
-        # Belum tahu harganya: ke atas dulu, supaya lintasan ke bawahnya penuh.
-        self.arah, self.penuh, self.dilihat, self.kartu_lama = 1 if self.daftar else -1, False, [], []
 
     def kenal(self, a):
         return self.m.bawaan.ada_judul(a, "ojekkampung")
@@ -812,24 +699,21 @@ class OjekHP:
 
     def kerja(self, a):
         m, kini = self.m, self.m.jam.time()
-        if kini - self.terlihat > 6 or self.diterima > self.terlihat:       # aplikasinya baru terbuka
-            self._mulai_cari(self.diterima <= self.terlihat)
-        self.terlihat = kini
-        otomatis = self.boleh() and not self.nihil
-        m.status = "aplikasi ojek: kamu yang pilih order" if m.cfg["terima_ojek"] is False or m.tempat == "luar" else \
-            "aplikasi ojek: order diterima sendiri kalau sudah di luar warung"
+        m.status = "aplikasi ojek: kamu yang pilih order"
         b = self.bensin(a)
         if b:
             if self.sisa != b[0]:
                 m.catat(f"bensin ojek cukup untuk {b[0]} order")
             self.sisa, m.ojek.selesai, self.digulung = b[0], 0, None
-            if b[0] == 0 and b[1] and m.cfg["isi_bensin"] and kini >= self.lagi:
-                return self.beli(b[1])
-        kosong = self.sisa is not None and self.sisa - m.ojek.selesai <= 0
-        # Kartu bensinnya tergulung ke atas: dilihat sekali kalau belum pernah terbaca atau menurut hitungan sudah habis.
-        perlu = kosong and (m.cfg["isi_bensin"] or otomatis) or otomatis and self.sisa is None
-        if b is None and perlu and self.digulung != (self.sisa, m.ojek.selesai):
-            self.digulung = self.sisa, m.ojek.selesai
+        if not m.cfg["isi_bensin"] or kini < self.lagi:
+            m.jam.sleep(0.4)
+            return
+        if b and b[0] == 0 and b[1]:
+            return self.beli(b[1])
+        # Kartu bensinnya tergulung ke atas: dilihat sekali kalau menurut hitungan sudah habis.
+        habis = self.sisa is not None and self.sisa - m.ojek.selesai <= 0
+        if b is None and habis and self.digulung != m.ojek.selesai:
+            self.digulung = m.ojek.selesai
             for _ in range(14):             # daftarnya bisa panjang: sampai kartunya kelihatan
                 m.hp.seret(1200, 380, 1200, 820, 250)
                 m.jam.sleep(0.3)
@@ -838,18 +722,6 @@ class OjekHP:
                     break
             m.jam.sleep(0.5)
             return
-        self.buntu = self.buntu + 1 if kosong else 0
-        # Sudah digulung tapi bensinnya tetap tidak terbaca (kartunya abu-abu kalau ordernya habis): daftarnya yang menentukan.
-        if otomatis and (not kosong or b is None and self.buntu > 4):
-            return self.terima(a)
-        if otomatis and self.dibuka and self.buntu >= 10:       # HP dibuka bot: jangan dibiarkan terbuka terus
-            m.catat("bensin ojek kosong dan belum terisi, terima order dicoba lagi 15 menit lagi", True)
-            self.buntu, self.nihil, self.digulung, self.tunda = 0, True, None, kini + 900
-            return self._tutup()
-        if self.dibuka and self.nihil is False and not otomatis and kini >= self.tunda and m.cfg["terima_ojek"] and m.tempat == "luar":
-            m.catat("energi tinggal sedikit, ojek berhenti dulu")
-            self.nihil = True
-            return self._tutup()
         m.jam.sleep(0.4)
 
     def beli(self, titik):

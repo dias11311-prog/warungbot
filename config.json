@@ -30,7 +30,6 @@
   "energi_min_kerja": 20,
   "sapa_warga": true,
   "mancing": true,
-  "terima_ojek": true,
   "isi_bensin": true,
   "iklan_tutup": true,
   "seret_ms": 200,

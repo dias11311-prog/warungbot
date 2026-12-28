@@ -25,7 +25,6 @@ FITUR = [
         ("sapa_warga", "Sapa warga", "Sekali sehari per orang"),
         ("mancing", "Mancing", "Tombol Lanjut tetap kamu"),
         ("sampingan", "Kerja sampingan", "Mati: semua ikut mati"),
-        ("terima_ojek", "Terima order ojek", "Malam, sesudah keluar warung"),
         ("isi_bensin", "Isi bensin ojek", "Kalau tangkinya habis"),
         ("iklan_tutup", "Tutup iklan", "Tekan X kalau selesai"),
         ("upah_otomatis", "Terima upah biasa sendiri", "Mati: kamu bisa pilih 2x lewat iklan"),
@@ -44,6 +43,7 @@ WARUNG = [("kembalian", "Hitung kembalian", "Ambil uang sampai pas"), ("bungkus"
 PERINGKAT = ("adu_peringkat", "Adu Laris (peringkat)", "Akunmu bisa berisiko")
 # (kunci, nama, satuan, paling kecil, paling besar)
 ANGKA = [
+    ("jeda_ketuk", "Jeda klik melayani warga", "detik", 0.05, 3),
     ("restock_batas", "Belanja kalau stok tinggal", "barang", 1, 900),
     ("restock_jumlah", "Stok yang dituju", "barang", 5, 999),
     ("restock_diskon_kecil", "Saat promo 10%", "barang", 5, 999),

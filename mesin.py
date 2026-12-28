@@ -48,16 +48,14 @@ class Mesin:
         self.tampilan = Tampilan(self.bawaan)
         self._asli = None                   # gambar layar sebelum dikembalikan ke letak lama
         self.konteks = None                 # layar terakhir yang dikenal: "warung", "luar", "mancing", "kerja"
-        self.tempat = None                  # "warung" atau "luar": terakhir Pak Misran kelihatan di mana
         self.belanja = Belanja(self)
         self.harga = Harga(self)
         self.harian = Harian(self)
         self.tagih = Tagih(self)
         self.ojek = Ojek(self)
-        self.ojek_hp = OjekHP(self)
         self.modul = [Popup(self), Kembalian(self), Bungkus(self), Adu(self), Mancing(self),
                       Pilih(self), Pel(self), Gosok(self), Kebun(self), Cuci(self), Noda(self), Packing(self), Antar(self), Angkut(self), Rengginang(self),
-                      StokKurang(self), Padi(self), Preman(self), Tebak(self), Laundry(self), Selipan(self), Obrolan(self), Qris(self), self.ojek, self.ojek_hp, Jalan(self)]
+                      StokKurang(self), Padi(self), Preman(self), Tebak(self), Laundry(self), Selipan(self), Obrolan(self), Qris(self), self.ojek, OjekHP(self), Jalan(self)]
         self.energi = Energi(self)
         self.iklan = Iklan(self)
         self.promosi = Promosi(self)
@@ -68,7 +66,7 @@ class Mesin:
         self._cek_luar = 0.0
         self._sepi = None                   # sejak kapan tidak ada pembeli
         self._slot_kosong = set()           # slot yang isinya bukan barang
-        self.jeda = cfg["jeda_ketuk"]       # melambat sendiri kalau ada ketukan yang hilang
+        self.jeda = self._jeda_atur = cfg["jeda_ketuk"]     # melambat sendiri kalau ada ketukan yang hilang
         try:
             with open(os.path.join(folder, "rak.json")) as f:
                 self.peta = {n: tuple(t) for n, t in json.load(f).items()}
@@ -240,6 +238,8 @@ class Mesin:
 
     def layani(self, layar, pesanan):
         mulai, sebagian = self.jam.time(), False
+        if self._jeda_atur != self.cfg["jeda_ketuk"]:       # baru diubah dari panel
+            self.jeda = self._jeda_atur = self.cfg["jeda_ketuk"]
         # Kalau ada yang belum jelas (kertas masih bergerak), baca ulang sampai dua kali sama.
         for _ in range(8):
             if all(b["lengkap"] or (b["nama"] and b["jumlah"]) for b in pesanan):
@@ -332,11 +332,15 @@ class Mesin:
                         antre.append((slot[i][0] + dx, slot[i][1] + dy))
             pertama = pertama or self.jam.time()
             sebelum = list(ada)
-            for n in range(0, len(antre), 6):
-                self._ketuk_barang(antre[n:n + 6])
-                # Pesanan panjang: pastikan pembelinya masih sama sebelum lanjut.
-                if n + 6 < len(antre) and self._cek(tanda, ada) is None:
-                    break
+            isi = max(1, min(6, int(1.5 / (self.jeda + 0.1))))      # makin pelan makin sering dicek
+            for n in range(0, len(antre), isi):
+                if n:
+                    # Pesanan panjang: pastikan pembelinya masih sama sebelum lanjut.
+                    usai = self.jam.time()
+                    if not self.jalan or self._cek(tanda, ada) is None:
+                        break
+                    self.jam.sleep(max(0.0, usai + self.jeda - self.jam.time()))
+                self._ketuk_barang(antre[n:n + isi])
 
             # Tunggu angkanya berhenti naik. Baru sesudah itu sisanya dianggap ketukan hilang,
             # supaya tidak kelebihan barang.
@@ -365,7 +369,7 @@ class Mesin:
             if any(ada[i] > sebelum[i] for i in siap):
                 # Ada yang masuk dan ada yang hilang = terlalu cepat untuk HP ini.
                 if hilang:
-                    self.jeda = min(self.jeda * 1.3, 0.45)
+                    self.jeda = max(self.cfg["jeda_ketuk"], min(self.jeda * 1.3, 0.45))
                     self.catat(f"ada ketukan hilang, jeda jadi {self.jeda:.2f} dtk")
                 else:
                     self.jeda = max(self.jeda * 0.9, self.cfg["jeda_ketuk"])
@@ -425,7 +429,6 @@ class Mesin:
     def _catat_konteks(self, modul):
         if modul.nama == "jalan":
             self.konteks = {"luar": "luar", "warung": "warung"}.get(modul.apa, self.konteks)
-            self.tempat = modul.apa if modul.apa in ("luar", "warung") else self.tempat
         elif modul.nama == "mancing" or modul.nama == "belum diukur":
             self.konteks = "mancing"
         elif modul.nama not in ("popup", "selipan", "obrolan"):
@@ -485,7 +488,6 @@ class Mesin:
         jalan = self.modul[-1]
         if self._modul_akhir is None and jalan.lapang(a) and jalan.kenal(a) and not self._warung_di_luar(a):
             self._asing_sejak, self.terakhir, self.konteks = None, a, "luar"
-            self.tempat = "luar"
             jalan.kerja(a)
             return
         # Minigame butuh cepat: cek dulu apakah masih di layar yang sama seperti tadi.
@@ -508,7 +510,6 @@ class Mesin:
                     return
         else:
             self.terakhir, self.konteks = a, "warung"
-            self.tempat = "warung"
             self.iklan.kenal_game()
         if p != []:
             self._sepi = None
