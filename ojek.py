@@ -23,14 +23,13 @@ KAMERA, IKUT = 3.3, 0.515                   # kamera mengejar -0,515 x letak mot
 # Diukur dari rekaman saat nyawanya turun: lubang dan polisi tidur kena saat tepi depannya di q 1,5, kendaraan di q 2,0.
 DEPAN = {"rintangan": 1.6, "kendaraan": 2.25}
 BELAKANG = 1.3                              # sudah lewat kalau ujung belakangnya di sini
-SELA = {"rintangan": (0.5, 0.2), "kendaraan": (0.4, 0.2)}     # daerah nyaris kena: (panjang, bagian ruginya)
-# Bobotnya mengikuti uang, satu koin (Rp500) = 25. Dari layar hasil: hasil = 40% + 0,6 x nyawa, tip bintang = Rp5.000 x hasil.
-# Lubang atau polisi tidur -12..24% nyawa = Rp360-720 (setengahnya kalau sambil direm); menabrak kendaraan menghanguskan
-# tip bintang, 8% ongkos dan semua koin sesudahnya, Rp7.000-10.000. Kendaraan dilebihkan karena letaknya tidak selalu pasti.
-BERAT = {"rintangan": 45, "kendaraan": 600}
-MEPET = {"rintangan": 0.07, "kendaraan": 0.18}           # jarak samping paling sempit
+SELA = {"rintangan": (0.5, 0.2), "kendaraan": (0.4, 0.02)}     # daerah nyaris kena: (panjang, bagian ruginya)
+# Sasarannya bintang 3: hasil 91% masih bintang 3, 86% sudah 2, jadi paling banyak satu kali kena. Hasil = 40% + 0,6 x nyawa;
+# lubang atau polisi tidur -12..24% nyawa (setengahnya kalau sambil direm), menabrak kendaraan langsung 0%. Koin cuma Rp500.
+BERAT = {"rintangan": 90, "kendaraan": 1000}
+MEPET = {"rintangan": (0.11, 0.03), "kendaraan": (0.19, 0.03)}     # jarak samping: (peluang kena 50%, lebar peralihannya)
 KOIN, LAYANG = 2.05, 0.78                   # koin terambil di jarak 2,05; melayang, jadi jarak aslinya 0,78 x yang terlihat
-UNTUNG = 25                                 # nilai satu koin, bandingkan dengan BERAT
+UNTUNG = 12                                 # nilai satu koin, bandingkan dengan BERAT
 SOROT = np.array((0.675, 0.6, 0.43), np.float32)    # arah warna sorot lampu jalan di aspal malam
 GAGANG, JAUH, REM = (289, 909), 105, (2130, 945)
 SAMAR = 9, 14                               # beda warna dari aspal di siang hari; aspalnya sendiri cuma goyang 1-3
@@ -402,15 +401,16 @@ class Jalur:
             for o in self.benda)]
 
 
-DETIK = 3.0                                 # sejauh ini rencananya ke depan
-ONGKOS_REM = 1.0, 1.0                       # sekali injak, dan tiap detik diinjak
-SETIA = 1.5                                 # ongkos berbalik arah di tengah belokan
+DETIK = 4.0                                 # sejauh ini rencananya ke depan
+ONGKOS_REM = 2.0, 8.0                       # sekali injak, dan tiap detik diinjak
+SEBELAH = 0.5                               # ongkos berdampingan dengan kendaraan searah, tiap langkah
+SETIA = 3.0                                 # ongkos berbalik arah di tengah belokan
 REDAM = 0.5                                 # lubang sambil direm
-SERONG = 0.3                                # bagian ruginya kalau lewat hampir mepet kendaraan
 LETAK = np.arange(-6, 7) * 0.105            # pilihan letak samping, satu langkah = 0,05 detik joystick penuh
 LANGKAH = 0.105 / SAMPING
 # Pilihan mengerem: (mulai, lama) dalam detik. Yang mulainya 0 berarti rem diinjak sekarang.
-REM_PILIHAN = ((0, 0), (0, 0.2), (0, 0.45), (0, 0.8), (0, 1.3), (0, 2.0), (0.25, 0.4), (0.25, 1.0), (0.6, 0.4), (0.6, 1.0), (1.0, 1.0))
+REM_PILIHAN = ((0, 0), (0, 0.2), (0, 0.45), (0, 0.8), (0, 1.3), (0, 2.0), (0, 3.0), (0.25, 0.4), (0.25, 1.0), (0.6, 0.4), (0.6, 1.0),
+               (0.6, 2.0), (1.0, 1.0), (1.4, 0.8), (1.4, 2.0))
 
 
 def _tempuh(jalur, rem, awal, n):
@@ -442,18 +442,19 @@ def rencana(p, jalur, awal, rem=False, boleh_rem=True, arah=0):
     n = int(DETIK / LANGKAH)
     t = awal + np.arange(n + 1) * LANGKAH
     D, V = _tempuh(jalur, rem, awal, n)
-    if not boleh_rem:
-        D, V = D[:1], V[:1]
-    m = len(LETAK)
+    i0 = int(np.abs(LETAK - p).argmin())
+    letak = (LETAK + p - LETAK[i0]).clip(-0.66, 0.66)            # kisinya digeser supaya letak motor sekarang tepat
+    m = len(letak)
     rugi = np.zeros((len(D), n + 1, m), np.float32)
-    rugi += 0.001 * np.abs(LETAK)
+    rugi += 0.001 * np.abs(letak)
     pasti = np.linspace(1, 0.7, n + 1)      # yang jauh waktunya belum tentu
     for o in jalur.benda:
         if o["n"] < 2 and o["q"] > 3.4 and o["jenis"] == "rintangan" and o["q"] > 7:
             continue
         lubang = o["jenis"] == "rintangan"
-        sela = np.maximum(o["v0"] - LETAK, LETAK - o["v1"])         # negatif = di dalam benda
-        berat, mepet = BERAT[o["jenis"]], MEPET[o["jenis"]]
+        sela = np.maximum(o["v0"] - letak, letak - o["v1"])         # negatif = di dalam benda
+        berat, (batas, goyang) = BERAT[o["jenis"]], MEPET[o["jenis"]]
+        rawan = 1 / (1 + np.exp((sela - batas) / goyang))           # peluang kena, karena letak motor bisa meleset
         laju = (o["u"],) if o["pasti"] else laju_mungkin(o)
         for u in laju:
             q = o["q"] - D + u * t
@@ -464,19 +465,19 @@ def rencana(p, jalur, awal, rem=False, boleh_rem=True, arah=0):
             kena = (q < depan) & (ujung > BELAKANG)
             dekat = (q < depan + SELA[o["jenis"]][0]) & (ujung > BELAKANG - 0.2)
             b = berat * pasti / len(laju) * (0.6 if o["n"] < 2 else 1)
-            if lubang:                      # sambil direm rusaknya kira-kira setengah
-                b = b * np.where(V < 0.75 * jalur.penuh, REDAM, 1)
-            rugi += (kena * b)[..., None] * ((sela < mepet) + SERONG * ((sela >= mepet) & (sela < mepet + 0.1)) * (not lubang))
-            rugi += (dekat * b * SELA[o["jenis"]][1])[..., None] * (sela < mepet) + (dekat * (1.5 if lubang else 5.0))[..., None] * (sela < mepet + 0.1)
+            if lubang:                      # dihitung per jarak, bukan per waktu; sambil pelan rusaknya kira-kira setengah
+                b = b * V / jalur.penuh * np.where(V < 0.72 * jalur.penuh, REDAM, 1)
+            if not lubang and o["u"] > 0:    # berdampingan menutup lajur itu: lebih baik cepat menyalip atau tunggu di belakang
+                rugi += (SEBELAH / len(laju) * ((q < depan + 0.6) & (ujung > BELAKANG - 0.4)))[..., None]
+            rugi += ((kena + dekat * SELA[o["jenis"]][1]) * b)[..., None] * rawan
     baris = np.arange(len(D))
     for o in jalur.koin:
         i = (o["q"] - KOIN - D <= 0).argmax(1)                      # saat koinnya sampai di motor
         ada = (o["q"] - KOIN - D[:, -1] <= 0) & (o["q"] > KOIN)
-        jarak = np.abs(LETAK - o["v"])
+        jarak = np.abs(letak - o["v"])
         untung = UNTUNG * (jarak < 0.12) + UNTUNG / 2 * ((jarak >= 0.12) & (jarak < 0.2))
         for s, b in ((0, 0.5), (1, 0.3), (2, 0.2)):
             rugi[baris, (i + s).clip(0, n)] -= (b * ada * (1 if o["n"] > 1 else 0.6))[:, None] * untung
-    i0 = int(np.abs(LETAK - p).argmin())
     nilai = rugi[:, n].copy()
     pilih = np.zeros((n, len(D), m), np.int8)
     besar = np.float32(1e9)
@@ -491,16 +492,18 @@ def rencana(p, jalur, awal, rem=False, boleh_rem=True, arah=0):
             k[0] += SETIA / 3
         pilih[i] = k.argmin(0)
         nilai = rugi[:, i] + k.min(0)
-    lama = np.array([r[1] for r in REM_PILIHAN])[:len(D)]
-    akhir = nilai[:, i0] + np.where(lama > 0, ONGKOS_REM[0] + ONGKOS_REM[1] * lama, 0) - 1.0 * (rem & (np.array(REM_PILIHAN)[:len(D), 0] == 0) & (lama > 0))
+    lama = np.array([r[1] for r in REM_PILIHAN])
+    if not boleh_rem:                       # waktunya hampir habis
+        nilai[lama > 0] += 1e6
+    akhir = nilai[:, i0] + np.where(lama > 0, ONGKOS_REM[0] + ONGKOS_REM[1] * lama, 0) - 1.0 * (rem & (np.array(REM_PILIHAN)[:, 0] == 0) & (lama > 0))
     r = int(akhir.argmin())
-    jalan, j, bahaya = [(float(t[0]), float(LETAK[i0]))], i0, None
+    jalan, j, bahaya = [(float(t[0]), float(letak[i0]))], i0, None
     for i in range(n + 1):
         if bahaya is None and rugi[r, i, j] >= 20:
             bahaya = i * LANGKAH            # jalan terbaiknya pun tetap kena
         if i < n:
             j += (0, 1, -1)[pilih[i, r, j]]
-            jalan.append((float(t[i + 1]), float(LETAK[j])))
+            jalan.append((float(t[i + 1]), float(letak[j])))
     return jalan, bool(lama[r] > 0 and REM_PILIHAN[r][0] == 0), bahaya
 
 
@@ -673,7 +676,7 @@ class Ojek(Lomba):
     def _setir(self, setir, jalur, p, t, sisa):
         awal = self.m.jam.time() - t + self.TELAT
         kini = min(0.66, max(-0.66, p + setir.geseran(t, t + awal, self.TELAT)))
-        jalan, rem, _ = rencana(kini, jalur, awal, setir.rem, sisa > 0.12, setir.arah)
+        jalan, rem, _ = rencana(kini, jalur, awal, setir.rem, sisa > 0.05, setir.arah)
         setir.injak(rem)
         v = [q for _, q in jalan]
         beda = np.diff(v)
