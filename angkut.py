@@ -1,9 +1,11 @@
 """Angkut Material Mang Ujang: jatuhkan sak semen tepat di tengah gerobak.
 
 Dari rekaman (piksel 2400x1080): sak berayun lurus bolak-balik di x 571..1831 dengan laju tetap,
-sekitar 950 piksel/detik lalu makin cepat tiap sak yang masuk. Setelah layar diketuk ia jatuh tegak
-lurus, dan sak berikutnya mulai dari titik yang sama. Gerobak selalu berhenti di tengah x 1200;
-enam sak = penuh dan gerobaknya berganti. Sak yang menumpuk terlalu miring ambruk (-2).
+880 piksel/detik lalu tambah 45 tiap sak yang masuk. Setelah layar diketuk ia jatuh tegak lurus.
+Begitu mendarat, sak berikutnya mulai dari x yang sama dan meneruskan arah yang sama, jadi kapan ia
+kembali lewat di atas gerobak sudah bisa dihitung sejak ketukan sebelumnya: tiap lintasan dipakai,
+dari kanan maupun dari kiri. Gerobak selalu berhenti di tengah x 1200; enam sak = penuh, dan gerobak
+gantinya sudah siap 0,5 detik kemudian. Sak yang menumpuk terlalu miring ambruk (-2).
 
 Ketukan sampai ke game terlambat sekian milidetik, beda tiap HP. Telatnya diukur dari tempat sak
 mendarat, lalu dipakai (dan disimpan) untuk ketukan berikutnya.
@@ -19,6 +21,9 @@ KIRI, KANAN, TENGAH = 571, 1831, 1203
 LEBAR_CAP = 136                         # lebar label biru "SEMEN"
 Y_GANTUNG = (424, 444)
 Y_GANTUNG_BARU, LEBAR_CAP_BARU = (440, 462), 129    # tampilan baru: sak lebih rendah dan ikut miring
+LAJU, TAMBAH = 880.0, 45.0              # laju awal dan tambahannya tiap sak
+JATUH = (0.26, 0.13)                    # lama jatuh ke gerobak kosong; tiap sak di bawahnya memendekkan 13%
+PETAK = [(424, 464, 480, 1920), (460, 900, 780, 1640), (884, 896, 960, 1024)]     # yang dibaca modul ini
 TEBAKAN = (0.2, 0.0, 0.4, -0.2)         # telat awal, dalam detik, sebelum pernah terukur
 
 
@@ -64,6 +69,30 @@ def lipat(u):
     return KIRI + np.where(u > p, 2 * p - u, u)
 
 
+def meleset(t, x, t0, u0, v):
+    """Seberapa jauh x yang terlihat pada t dari ramalannya, searah jalannya sak."""
+    p, u = KANAN - KIRI, u0 + v * (t - t0)
+    return min((((s - u + p) % (2 * p)) - p for s in (x - KIRI, KIRI - x)), key=abs)
+
+
+def luruskan(lihat, t0, u0, v0):
+    """Betulkan ramalan (jarak tempuh u0 dan laju v0 pada t0) dengan [(waktu, x)] yang terlihat.
+
+    Hasil: (u, laju) pada t0, atau None kalau yang terlihat jauh dari ramalannya.
+    """
+    w = np.array([t - t0 for t, _ in lihat])
+    beda = np.array([meleset(t, x, t0, u0, v0) for t, x in lihat])
+    if np.abs(np.median(beda)) > 260:
+        return None
+    # Kuadrat terkecil dengan modal ramalan: letak boleh meleset 120 piksel, laju 25, bacaan 14.
+    a = np.stack([np.ones_like(w), w], 1)
+    n = a.T @ a / 14 ** 2 + np.diag([1 / 120 ** 2, 1 / 25 ** 2])
+    geser, laju = np.linalg.solve(n, a.T @ beda / 14 ** 2)
+    if np.abs(beda - a @ (geser, laju)).max() > 90:
+        return None
+    return u0 + float(geser), v0 + float(laju)
+
+
 def cocokkan(lihat, v0):
     """Laju dan fase ayunan dari [(waktu, x)]. Hasil: (laju, jarak pada waktu terakhir, galat)."""
     t = np.array([w for w, _ in lihat]) - lihat[-1][0]
@@ -85,8 +114,10 @@ class Angkut(Lomba):
     def __init__(self, mesin):
         super().__init__(mesin)
         self.berkas = os.path.join(mesin.folder, "angkut.json")
-        self.laju, self.kapan = 950.0, -1e9
-        self.bekal = []                     # sak berikutnya yang sudah terlihat selagi mengukur
+        self.kapan, self.lihat = -1e9, []   # terakhir bekerja; [(waktu, x)] sak yang sedang berayun
+        self.dasar = self.ramalan = None    # (waktu, jarak tempuh, laju): sebelum dan sesudah dibetulkan
+        self.jatuh, self.siap, self.salah = None, 0.0, 0     # sak yang baru dilepas, belum terlihat mendarat
+        self.pasti = self.penuh = False     # ramalannya sudah dicocokkan ke layar; gerobaknya sedang berganti
         self.kilat, self.mandek = None, 0   # ketukan langsung ke layar sentuh; None = belum dicoba
         self._telat_awal()
 
@@ -131,98 +162,138 @@ class Angkut(Lomba):
         self.m.hp.ketuk(1200, 640)
 
     def kerja(self, a):
+        """Main terus sampai minigame-nya lewat: tiap gambar dipakai, tidak ada yang dihitung ulang dari nol."""
         m, jam = self.m, self.m.jam
         m.status = "kerja sampingan: angkut material"
-        if self.cukup(a):
-            return
         if self.kilat is None:
             self.kilat = bool(m.hp.siap_kilat())
             self._telat_awal()
         mulai = jam.time()
-        if mulai - self.kapan > 15:
-            self.laju = 950.0               # permainan baru mulai pelan lagi
-        self.kapan = mulai
-        lihat, self.bekal = [p for p in self.bekal if mulai - p[0] < 1], []
-        while m.jalan and jam.time() - mulai < 5:
-            t = jam.time()
-            a = m._frame()
+        if mulai - self.kapan > 1.5:
+            self.ramalan, self.lihat, self.jatuh = None, [], None
+            self.pasti = self.penuh = False
+        putar, akhir, jeda = 0.3, None, 0
+        while m.jalan and jam.time() - mulai < 10:
+            t = self.kapan = jam.time()
+            putar = max(t - akhir, 0.7 * putar) if akhir else putar
+            akhir = t
+            if self.cukup(a):
+                return
+            a = m._frame(PETAK)
             lama = jam.time() - t
             t += 0.4 * lama                 # gambarnya diambil di tengah-tengah proses itu
             if a is None:
                 return
-            x = gantung(a, bool(m.hp.baru))
+            x, sak = gantung(a, bool(m.hp.baru)), jatuhan(a)
+            if x is None and not self.kenal(a):
+                return
+            if self.jatuh:
+                self._mendarat(t, x, sak)
             if x is None:
-                lihat = []
-                if not self.kenal(a):
-                    return
-                jam.sleep(0.03)
+                if not self.jatuh and not self.pasti:
+                    self.lihat, jeda = [], jeda + 1
+                    if jeda > 8:
+                        return
+                    jam.sleep(0.03)
+            elif not self.jatuh or t > self.ramalan[0]:     # kalau belum: masih sak yang tadi
+                jeda, self.lihat = 0, (self.lihat + [(t, x)])[-9:]
+                self.pasti = self._hitung(a, lama)
+            if not self.pasti:
                 continue
-            lihat.append((t, x))
-            if len(lihat) < (2 if lama > 0.22 else 3):
+            tumpuk = [p for p in sak if p[1] > 535]
+            if t < self.siap + 0.7 and self.penuh:
+                tumpuk = []                 # yang terlihat masih gerobak penuh; gantinya datang duluan
+            elif not ada_gerobak(a) or any(abs(x - TENGAH) > 190 for x, _ in tumpuk):
                 continue
-            laju, u, galat = cocokkan(lihat[-9:], self.laju)
-            if galat > 45:
-                lihat = lihat[-2:]
-                continue
-            if not ada_gerobak(a):
-                continue
-            tumpuk = [p for p in jatuhan(a) if p[1] > 535]
-            if any(abs(x - TENGAH) > 190 for x, _ in tumpuk):
-                continue                    # gerobak penuh sedang dibawa pergi
-            tuju, p = self.sasaran(tumpuk), KANAN - KIRI
-            # Jarak sampai lewat di atas sasaran, dihitung sejak gambar terakhir; dua arah.
-            kini = jam.time()
-            waktu = min(((s - u) % (2 * p)) / laju + n * 2 * p / laju
-                        for s in (tuju - KIRI, 2 * p - (tuju - KIRI)) for n in (0, 1)
-                        if t + ((s - u) % (2 * p)) / laju + n * 2 * p / laju - self.telat > kini)
-            tekan = t + waktu - self.telat
-            if tekan - kini > lama + 0.08:
+            t0, u0, v = self.ramalan
+            tuju, p, kini = self.sasaran(tumpuk), KANAN - KIRI, jam.time()
+            # Kapan harus mengetuk supaya jatuh di sasaran; dua arah. Telat 0,02 detik masih kena tengah.
+            dari = max(kini - 0.02, self.siap - self.telat)
+            u = u0 + v * (dari + self.telat - t0)
+            tekan = dari + min((s - u) % (2 * p) for s in (tuju - KIRI, KIRI - tuju)) / v
+            if tekan - kini > putar + 0.06:
                 continue                    # masih sempat melihat sekali lagi, supaya lebih tepat
-            jam.sleep(tekan - kini)
+            jam.sleep(max(0, tekan - kini))
             tekan = jam.time()
             self._ketuk()
-            self.laju, self.kapan = laju + 35, tekan      # tiap sak yang masuk menambah laju
-            self._ukur(lihat[-1][0], u, laju, tekan, tumpuk)
-            return
+            self._lepas(tekan, tumpuk)
 
-    def _ukur(self, t, u, laju, tekan, tumpuk):
-        """Lihat sak jatuh di mana, lalu betulkan perkiraan telatnya."""
-        m = self.m
-        batas = tumpuk[0][1] - 30 if tumpuk else 900
-        ayun = []
-        for _ in range(3):
-            w = m.jam.time()
-            a = m._frame()
-            if a is None:
+    def _hitung(self, a, lama):
+        """Perbarui ramalan dari yang terlihat. False kalau belum cukup."""
+        if self.ramalan:
+            hasil = luruskan(self.lihat, *self.dasar)
+            if hasil:
+                t0 = self.dasar[0]
+                self.ramalan = (t0, *hasil)
+                self.salah = 0
+                return True
+            self.lihat = self.lihat[-1:]
+            self.salah += 1
+            if self.salah >= 2:             # ramalannya memang salah: mulai dari nol
+                self.ramalan = self.jatuh = None
+            return False
+        if len(self.lihat) < (2 if lama > 0.22 else 3):
+            return False
+        s = self.skor(a)
+        biasa = LAJU + TAMBAH * min(s[0] if s else 0, 25)
+        _, u, galat = cocokkan(self.lihat, biasa)
+        if galat > 45:
+            self.lihat = self.lihat[-2:]
+            return False
+        # Dari dua-tiga gambar lajunya cuma kira-kira; angka dari rekaman lebih bisa dipegang.
+        self.dasar = t0, _, _ = self.lihat[-1][0], u, biasa
+        self.ramalan = (t0, *(luruskan(self.lihat, *self.dasar) or (u, biasa)))
+        self.salah, self.siap = 0, 0.0
+        return True
+
+    def _lepas(self, tekan, tumpuk):
+        """Sak dilepas: sak berikutnya mulai dari x itu, ke arah yang sama, begitu yang ini mendarat."""
+        t0, u0, v = self.ramalan
+        lepas = tekan + self.telat
+        darat = lepas + JATUH[0] * (1 - JATUH[1] * len(tumpuk))
+        self.jatuh = {"tekan": tekan, "dasar": (t0, u0, v), "darat": darat, "buta": not self.lihat, "batas": tumpuk[0][1] - 30 if tumpuk else 900}
+        self.dasar = self.ramalan = (darat, u0 + v * (lepas - t0), v + TAMBAH)
+        self.penuh, self.pasti = len(tumpuk) >= 5, False
+        self.lihat, self.siap, self.salah = [], darat + (0.55 if self.penuh else 0.2), 0
+
+    def _mendarat(self, t, x, sak):
+        """Lihat sak tadi jatuh di mana, lalu betulkan perkiraan telatnya."""
+        j, m = self.jatuh, self.m
+        baru = [p for p in sak if p[1] < j["batas"]]
+        t0, u0, v = j["dasar"]
+        if not baru:
+            if t < j["darat"] + 0.35:
                 return
-            w += 0.4 * (m.jam.time() - w)
-            baru = [p for p in jatuhan(a) if p[1] < batas]
-            if baru:
-                x = gantung(a, bool(m.hp.baru))
-                self.bekal = [(w, x)] if x is not None else []
-                break
-            ayun.append(gantung(a, bool(m.hp.baru)))
-            m.jam.sleep(0.03)
-        else:
-            if self.kilat and None not in ayun and len(set(ayun)) > 1:
-                self.mandek += 1            # saknya tetap berayun: ketukannya tidak sampai
-                if self.mandek >= 2:
+            self.jatuh = None
+            if x is not None and abs(meleset(t, x, t0, u0, v)) + 60 < abs(meleset(t, x, *self.dasar)):
+                # Saknya tetap berayun seperti tadi: ketukannya tidak sampai.
+                self.dasar = self.ramalan = (t0, u0, v)
+                self.lihat, self.siap = [], 0.0
+                self.mandek += 1
+                if self.kilat and self.mandek >= 2:
                     m.catat("ketukan langsung tidak sampai ke game, kembali ke cara biasa", True)
                     self.kilat = False
                     self._telat_awal()
-                return
-            if not self.terukur and not self.kilat:            # meleset jauh dan tidak terlihat: coba tebakan lain
+            elif not self.terukur and not self.kilat:       # meleset jauh dan tidak terlihat: coba tebakan lain
                 self.telat = TEBAKAN[(TEBAKAN.index(self.telat) + 1) % len(TEBAKAN)]
             return
         # Kapan ayunan melewati x itu? Pilih yang paling dekat dengan perkiraan sekarang.
-        p, s = KANAN - KIRI, baru[0][0] - KIRI
-        calon = [(j - u + n * 2 * p) / laju + t - tekan for j in (s, 2 * p - s) for n in (-1, 0, 1, 2)]
-        telat = min(calon, key=lambda c: abs(c - self.telat))
-        if not -0.5 <= telat <= 0.8:
-            return
-        self.mandek = 0
-        m.catat(f"semen jatuh {baru[0][0] - TENGAH:+.0f} piksel dari tengah")
-        # Nilai tengah beberapa sak terakhir: satu ketukan yang telat sendiri tidak ikut menggeser yang lain.
-        self.catatan = (self.catatan + [telat])[-7:]
-        self.telat, self.terukur = float(np.median(self.catatan)), True
-        self._simpan()
+        beda = meleset(j["tekan"] + self.telat, baru[0][0], t0, u0, v)
+        telat = self.telat + beda / v
+        if self.penuh and t > j["darat"] + 0.05:
+            pass                            # gerobaknya sudah bergerak, letaknya tidak bisa dipakai mengukur
+        elif -0.5 <= telat <= 0.8:
+            self.mandek = 0
+            m.catat(f"semen jatuh {baru[0][0] - TENGAH:+.0f} piksel dari tengah")
+            # Nilai tengah beberapa sak terakhir: satu ketukan yang telat sendiri tidak ikut menggeser yang lain.
+            self.catatan = (self.catatan + [telat])[-7:]
+            self.telat, self.terukur = float(np.median(self.catatan)), True
+            self._simpan()
+            # Sak berikutnya mulai dari tempat jatuh yang sebenarnya, bukan dari yang diramalkan.
+            d0, u, laju = self.dasar
+            # Yang dilepas cuma dari ramalan lalu meleset: sebagian salahnya di perkiraan laju.
+            self.dasar = (d0 + beda / v, u + beda, laju + (min(20, max(-20, 0.3 * beda)) if j["buta"] else 0))
+            if not self.lihat:
+                self.ramalan = self.dasar
+            self.pasti = abs(beda) < 50     # cukup untuk melepas lagi walau saknya belum sempat terlihat
+        self.jatuh = None

@@ -527,6 +527,8 @@ class Mesin:
             self._asing_sejak = None
             self._tekan_tombol(t)
             return
+        if p is None and self.tagih.sisa(a):
+            return
         if p is None:
             self.status = "layar tidak dikenal"
             self.terakhir = a

@@ -1,6 +1,8 @@
 """Menagih utang yang lewat janji: Buku Hutang > cap merah "Tagih!" > chat warganya > Tagih halus.
 
-Sekali tiap hari di game, waktu warung sepi. Koordinat piksel layar 2400x1080.
+Sekali tiap hari di game, waktu warung sepi. Koordinat piksel layar 2400x1080, untuk buku yang ada
+peringatan dua baris "sudah lewat janji". Tanpa peringatan itu panelnya lebih pendek: judulnya turun
+54 piksel, sedangkan daftar dan tombol Tutup naik sebanyak itu juga.
 """
 import numpy as np
 
@@ -18,6 +20,7 @@ class Tagih:
         self.lagi, self.gagal = 0.0, 0
         self.hari = None                    # gambar tanggal yang terakhir selesai ditagih
         self.halaman = self.lewat = 0       # sampai mana hari ini
+        self.terbuka = False                # bukunya dibuka bot dan belum kelihatan tertutup lagi
 
     # ---------- baca layar ----------
     def ikon(self, a):
@@ -43,15 +46,31 @@ class Tagih:
         return (t & self.hari).sum() > 0.9 * max(t.sum(), self.hari.sum(), 1)
 
     def di_buku(self, a):
-        return self.m.bawaan.ada_judul(a, "buku hutang")
+        return self.geser(a) is not None
+
+    def geser(self, a):
+        """Berapa piksel judulnya turun dari letak biasa, atau None kalau bukan di buku."""
+        x, y, t = self.m.bawaan.judul_["buku hutang"]
+        if self.m.bawaan.ada_judul(a, "buku hutang"):
+            return 0
+        nilai = []
+        for d in range(-20, 100, 2):        # tinggi panelnya ikut banyaknya baris peringatan
+            area = abu(a[y + d - 2:y + d + t.shape[0] + 2, x - 4:x + t.shape[1] + 4])
+            nilai.append((cari_teks(area, t) if area.max() > 150 else 0.0, d))
+        n, d = max(nilai)
+        return d if n > 0.8 else None
+
+    def _tutup(self, a):
+        """Tekan Tutup di buku. Letaknya ikut tinggi panel."""
+        self.m.hp.ketuk(TUTUP[0], TUTUP[1] - self.geser(a))
 
     def di_hp(self, a):
         return self.m.bawaan.ada_judul(a, "tutup hp")
 
-    @staticmethod
-    def cap(a):
+    def cap(self, a):
         """Titik tengah semua cap merah "Tagih!" yang terlihat utuh, dari atas."""
-        r = a[DAFTAR[0]:DAFTAR[1], 1530:1680].astype(np.int16)
+        atas = DAFTAR[0] - (self.geser(a) or 0)
+        r = a[atas:atas + DAFTAR[1] - DAFTAR[0], 1530:1680].astype(np.int16)
         merah = (r[..., 0] > 150) & (r[..., 1] < 120) & (r[..., 2] < 120)
         baris = merah.sum(1) > 1
         tepi = np.flatnonzero(np.diff(np.concatenate(([0], baris.astype(np.int8), [0]))))
@@ -59,13 +78,13 @@ class Tagih:
         for y0, y1 in zip(tepi[::2], tepi[1::2]):
             x = np.flatnonzero(merah[y0:y1].any(0))
             if 48 <= y1 - y0 <= 80 and np.ptp(x) > 85:
-                hasil.append((1530 + int(x[0] + x[-1]) // 2, DAFTAR[0] + int(y0 + y1) // 2))
+                hasil.append((1530 + int(x[0] + x[-1]) // 2, atas + int(y0 + y1) // 2))
         return hasil
 
-    @staticmethod
-    def masih_ada(a):
+    def masih_ada(self, a):
         """Baris paling bawah belum hijau (lunas): di bawahnya mungkin masih ada yang menunggak."""
-        r = a[755:828, 760:960].astype(np.int16)
+        g = self.geser(a) or 0
+        r = a[755 - g:828 - g, 760:960].astype(np.int16)
         tinta = r.max(2) - r.min(2) > 60
         hijau = tinta & (r[..., 1] > r[..., 0]) & (r[..., 1] > r[..., 2])
         return bool(tinta.sum() > 60 and hijau.sum() < 0.5 * tinta.sum())
@@ -87,12 +106,14 @@ class Tagih:
             if titik is None:
                 return None
             m.hp.ketuk(*titik)
+            self.terbuka = True
             a = tunggu(self.di_buku, 4)
             if a is None:
                 return None
         m.jam.sleep(0.4)
+        g = self.geser(a)
         for _ in range(self.halaman):
-            m.hp.seret(1200, 790, 1200, 510, 500)
+            m.hp.seret(1200, 790 - g, 1200, 510 - g, 500)
             m.jam.sleep(0.5)
         return m._frame()
 
@@ -136,8 +157,9 @@ class Tagih:
                 if self.di_hp(a):
                     m.hp.ketuk(*TUTUP_HP)
                 elif self.di_buku(a):
-                    m.hp.ketuk(*TUTUP)
+                    self._tutup(a)
                 else:
+                    self.terbuka = self.ikon(a) is None     # bukan buku, tapi warungnya juga belum terlihat
                     break
                 m.jam.sleep(0.7)
             if beres:
@@ -147,6 +169,16 @@ class Tagih:
                 self.gagal += 1
                 self.lagi = m.jam.time() + min(600, 20 * 2 ** self.gagal)
                 m.catat("buku hutang belum selesai diperiksa, dilanjutkan nanti")
+
+    def sisa(self, a):
+        """Buku yang dibuka bot ternyata masih terbuka: tutup. True kalau ditekan."""
+        if not self.terbuka or not self.di_buku(a):
+            return False
+        self._tutup(a)
+        self.m.jam.sleep(0.7)
+        a = self.m._frame()
+        self.terbuka = a is None or self.di_buku(a)
+        return True
 
     def _semua(self, a, batas):
         """(sudah sampai akhir, banyaknya yang ditagih)."""
@@ -160,7 +192,7 @@ class Tagih:
                 if not self.masih_ada(a) or self.halaman >= 6:
                     return True, jumlah
                 # Gulung selalu dari atas lagi, supaya halamannya pasti.
-                m.hp.ketuk(*TUTUP)
+                self._tutup(a)
                 self.halaman, self.lewat = self.halaman + 1, 0
                 a = m.belanja._tunggu(self.ikon, 3)
                 continue
@@ -184,6 +216,6 @@ class Tagih:
             if len(self.cap(a)) >= len(cap):
                 self.lewat += 1
             if self.halaman:                # _buka menggulung lagi, jadi mulai dari buku yang baru dibuka
-                m.hp.ketuk(*TUTUP)
+                self._tutup(a)
                 a = m.belanja._tunggu(self.ikon, 3)
         return False, jumlah
