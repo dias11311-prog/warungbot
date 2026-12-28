@@ -19,8 +19,10 @@ from minigame import Adu, Bungkus, Kembalian, Popup, Qris
 from laundry import Laundry
 from padi import Padi
 from lawan import Preman, Tebak
+from ojek import Ojek, OjekHP
 from sampingan import (Antar, Cuci, Energi, Gosok, Jalan, Kebun, Lomba, Noda, Obrolan, Packing, Pel, Pilih, Rengginang,
                        Selipan)
+from tagih import Tagih
 from tampilan import Jari, Tampilan
 
 SEPI = 1.5             # detik tanpa pembeli sebelum bot boleh membuka HP atau popup
@@ -49,9 +51,11 @@ class Mesin:
         self.belanja = Belanja(self)
         self.harga = Harga(self)
         self.harian = Harian(self)
+        self.tagih = Tagih(self)
+        self.ojek = Ojek(self)
         self.modul = [Popup(self), Kembalian(self), Bungkus(self), Adu(self), Mancing(self),
                       Pilih(self), Pel(self), Gosok(self), Kebun(self), Cuci(self), Noda(self), Packing(self), Antar(self), Angkut(self), Rengginang(self),
-                      StokKurang(self), Padi(self), Preman(self), Tebak(self), Laundry(self), Selipan(self), Obrolan(self), Qris(self), Jalan(self)]
+                      StokKurang(self), Padi(self), Preman(self), Tebak(self), Laundry(self), Selipan(self), Obrolan(self), Qris(self), self.ojek, OjekHP(self), Jalan(self)]
         self.energi = Energi(self)
         self.iklan = Iklan(self)
         self.promosi = Promosi(self)
@@ -554,6 +558,9 @@ class Mesin:
                     return
                 if self.harga.perlu(a):
                     self.harga.kerja(self.harga.salah(a))
+                    return
+                if self.tagih.perlu(a):
+                    self.tagih.kerja(a)
                     return
                 if self._hafalkan_rak(a):
                     return

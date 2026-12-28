@@ -111,16 +111,23 @@ def cari_sentuh(daftar):
     return max(calon, key=lambda c: c[0])[1] if calon else None
 
 
+def ke_mentah(x, y, putar, maks_x, maks_y, lebar=2400, tinggi=1080):
+    """Titik di layar mendatar -> koordinat layar sentuh, yang selalu dihitung dari HP tegak."""
+    px, py = (tinggi - 1 - y, x) if putar == 1 else (y, lebar - 1 - x)
+    return round(px * maks_x / (tinggi - 1)), round(py * maks_y / (lebar - 1))
+
+
 class Sentuh:
-    """Mengetuk TENGAH layar langsung lewat layar sentuhnya.
+    """Menyentuh layar langsung lewat alat sentuhnya.
 
     `input` harus menyalakan program Java dulu, jadi telatnya berubah-ubah puluhan milidetik. Yang ini
-    cuma menulis beberapa byte. Hanya tengah layar, karena titik itu sama ke mana pun HP-nya diputar.
+    cuma menulis beberapa byte. ketuk() hanya tengah layar, karena titik itu sama ke mana pun HP-nya diputar.
     """
 
     def __init__(self):
         self.p = self.info = None
         self.nomor = 4200
+        self.putar, self._jari, self._kunci = 1, set(), threading.Lock()    # untuk jari yang ditahan
         self.format = "<qqHHi" if sys.maxsize > 2 ** 32 else "<iiHHi"
 
     def siap(self):
@@ -139,6 +146,38 @@ class Sentuh:
 
     def _kirim(self, kejadian):
         self.p.stdin.write(b"".join(struct.pack(self.format, 0, 0, *k) for k in kejadian + [(0, 0, 0)]))
+
+    def jari(self, n, titik, turun=False):
+        """Jari ke-n (0 atau 1) turun, bergeser, atau diangkat (titik None) di layar mendatar."""
+        i = self.info
+        kejadian = [(3, 0x2f, i["slot"] - n)]
+        tombol = [0x14a] + [0x145] * i["jari"]
+        with self._kunci:
+            if titik is None:
+                if n not in self._jari:
+                    return True
+                self._jari.discard(n)
+                kejadian.append((3, 0x39, -1))
+                kejadian += [(1, k, 0) for k in tombol] if not self._jari else []
+            else:
+                if turun:
+                    self.nomor = 4200 + (self.nomor - 4199) % 1000
+                    kejadian.append((3, 0x39, self.nomor))
+                x, y = ke_mentah(*titik, self.putar, i["x"], i["y"])
+                kejadian += [(3, 0x35, x), (3, 0x36, y)]
+                if turun:
+                    for nama, kode in (("ABS_MT_TOUCH_MAJOR", 0x30), ("ABS_MT_PRESSURE", 0x3a)):
+                        if nama in i["punya"]:
+                            kejadian.append((3, kode, max(1, min(60, i["punya"][nama] // 4))))
+                    kejadian += [(1, k, 1) for k in tombol] if not self._jari else []
+                    self._jari.add(n)
+            try:
+                self._kirim(kejadian)
+                return True
+            except (OSError, AttributeError):
+                self.p = None
+                self._jari.clear()
+                return False
 
     def ketuk(self, ms):
         i = self.info
@@ -167,6 +206,8 @@ class HP:
         self._mata2, self._antre, self._kembar = Cangkang(), [], True       # mata kedua, untuk layar_kembar
         self._lama, self._lama_kembar = 0.2, 0.0                            # lama satu tangkapan (detik)
         self._sentuh = Sentuh()
+        self._cara = None                   # cara menahan jari: "langsung", "terbalik", atau "input"
+        self.saat_gambar = 0.0              # kapan gambar terakhir mulai ditangkap
         self._bisa_tahan = None             # Android lama tidak punya `input motionevent`
 
     def _jepret(self, mata=None):
@@ -188,7 +229,7 @@ class HP:
             pass
 
     def layar(self):
-        mulai = time.time()
+        mulai = self.saat_gambar = time.time()
         a = self._urai(self._jepret())
         self._lama += 0.3 * (time.time() - mulai - self._lama)
         return a
@@ -206,7 +247,7 @@ class HP:
             self._tangkap(self._mata2)
         t, mata, hasil = self._antre.pop(0)
         t.join(8)
-        d, lama = hasil if len(hasil) == 2 else (None, 0)
+        d, lama, self.saat_gambar = hasil if len(hasil) == 3 else (None, 0, self.saat_gambar)
         self._tangkap(mata)
         if d is None:
             self.layar_selesai()
@@ -225,7 +266,7 @@ class HP:
             mulai = time.time()
             try:
                 d = mata.jalankan("screencap", self._ukuran, 4)
-                hasil.extend((d, time.time() - mulai))
+                hasil.extend((d, time.time() - mulai, mulai))
             except (HPError, TypeError):
                 pass
         t = threading.Thread(target=kerja, daemon=True)
@@ -318,6 +359,62 @@ class HP:
 
     def lepas(self, x, y):
         self._input(f"input motionevent UP {int(x)} {int(y)}")
+
+    # Jari untuk menyetir: 0 = joystick, 1 = rem. Dua-duanya bisa ditahan bersamaan, kecuali lewat `input`.
+    def siap_jari(self):
+        """Pilih cara menyentuh yang paling cepat. Dipanggil sebelum mulai menyetir."""
+        if self._cara is None:
+            self._cara = "langsung"
+        if self._cara != "input" and not (self._sentuh.siap() and self._sentuh.info["slot"] > 0):
+            self._cara = "input"
+        if self._cara != "input":
+            self._sentuh.putar = self._putaran() if self._cara == "langsung" else 4 - self._putaran()
+        return self._cara
+
+    @staticmethod
+    def _putaran():
+        """1 atau 3: sisi mana yang di atas selagi HP mendatar."""
+        try:
+            s = su("dumpsys window displays | grep -oE 'mCurrentRotation=[A-Z_0-9]+'; "
+                   "dumpsys input | grep -oE 'SurfaceOrientation: [0-9]'").decode(errors="replace")
+        except HPError:
+            return 1
+        c = re.search(r"mCurrentRotation=(?:ROTATION_)?(\d+)", s)
+        if c and c[1] in ("90", "270", "1", "3"):
+            return 1 if c[1] in ("90", "1") else 3
+        return 3 if "SurfaceOrientation: 3" in s else 1
+
+    def ganti_jari(self):
+        """Motornya tidak menurut: coba cara menyentuh berikutnya."""
+        for n in (0, 1):
+            self.jari_naik(n)
+        self._cara = {"langsung": "terbalik"}.get(self._cara, "input")
+        return self.siap_jari()
+
+    def jari_turun(self, n, x, y, x2=None, y2=None):
+        """Jari turun di (x, y), lalu langsung digeser ke (x2, y2) kalau ada."""
+        if self._cara == "input":
+            if x2 is None:
+                self._input(f"input motionevent DOWN {int(x)} {int(y)}")
+            else:
+                self._input(f"input motionevent DOWN {int(x)} {int(y)}; input motionevent MOVE {int(x2)} {int(y2)}")
+            return
+        self._sentuh.jari(n, (x, y), True)
+        if x2 is not None:
+            time.sleep(0.012)
+            self._sentuh.jari(n, (x2, y2))
+
+    def jari_geser(self, n, x, y):
+        if self._cara == "input":
+            self._input(f"input motionevent MOVE {int(x)} {int(y)}")
+        else:
+            self._sentuh.jari(n, (x, y))
+
+    def jari_naik(self, n, x=1200, y=540):
+        if self._cara == "input":
+            self._input(f"input motionevent UP {int(x)} {int(y)}")
+        else:
+            self._sentuh.jari(n, None)
 
     def tunggu(self, t):
         t.join(10)

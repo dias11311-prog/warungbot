@@ -51,6 +51,11 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
   Tidak ada batas berapa kali restock sehari. Kalau gagal, dicoba lagi 40 detik kemudian, lalu makin jarang.
   Paling banyak memakai 90% uang. Uang sedikit: tiap barang dapat 10 dulu.
 - Pembeli datang soal utang: selalu **Tagih penuh**.
+- Utang lewat janji: sekali tiap hari di game, waktu sepi, bot membuka Buku Hutang, menekan cap merah **Tagih!**, lalu selalu
+  **Tagih halus**.
+- Ngojol: kamu yang memilih order, bot yang menyetir. Menghindari lubang, polisi tidur, mobil dan motor, mengambil koin yang
+  jalurnya aman, dan mengerem hanya kalau tidak ada celah. Cara menyetir diganti ke Analog kalau masih Geser.
+- Bensin ojek dibeli sendiri hanya kalau tangkinya benar-benar kosong, karena sekali beli langsung penuh.
 - Preman minta uang keamanan: selalu **Saya akan lawan!**, lalu bot yang menangkis dan memukul. Menang memakan banyak energi.
 - Minigame tip: Hitung Kembalian Kilat, Bungkus Rapi, dan Tebak Pesanan Langganan.
 - Adu Laris mode peringkat. Bawaannya mati: saklarnya di tab Main, kecepatan kliknya di tab Angka. Mode latihan kamu yang main.
@@ -59,7 +64,7 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
 - Harga jual: label rak yang hijau (kemurahan) atau oranye (kemahalan) disamakan dengan harga pasaran atau disarankan,
   lewat HP > Harga Jual, saat warung sepi.
 - Popup "Stok belum cukup": bot belanja lewat HP, lalu menunggu kurir.
-- Kerja sampingan: nasi kotak, bikin rengginang, bagi sembako, gosok sajadah, pel Wipol, cuci piring, telusuri noda, packing pesanan, antar pesanan, angkut material, laundry Mba Giska, panen padi, dan kebun buah.
+- Kerja sampingan: nasi kotak, bikin rengginang, bagi sembako, gosok sajadah, pel Wipol, cuci piring, telusuri noda, packing pesanan, antar pesanan, angkut material, laundry Mba Giska, panen padi, kebun buah, dan ngojol.
   Panen padi: yang kuning disabet, garisnya diputus di padi hijau (-1). Kebun: berhenti sendiri kalau tasnya penuh.
   Angkut material: ketukannya ditulis langsung ke layar sentuh supaya telatnya tetap. Kalau tidak sampai ke game,
   bot kembali ke cara biasa. Tiap sak dicatat di panel: `semen jatuh +8 piksel dari tengah`.
@@ -103,6 +108,8 @@ Paling gampang lewat panel. Untuk yang tidak ada di panel, buat `~/.warungbot/co
 | `restock_jumlah`, `restock_diskon_kecil`, `restock_diskon_besar` | Stok yang dituju (15, promo 10%: 15, promo 15% ke atas: 20) |
 | `restock_maks_persen_uang` | Batas uang sekali belanja (90) |
 | `utang`, `minigame` | `false` untuk tidak menekan popup itu |
+| `tagih` | `false` supaya bot tidak membuka Buku Hutang untuk menagih yang telat |
+| `isi_bensin` | `false` supaya bensin ojek tidak dibeli sendiri |
 | `tagih_penuh` | `false` supaya kamu sendiri yang memilih tagih atau ikhlaskan |
 | `lawan_preman` | `false` supaya bot tidak melawan preman |
 | `iklan_tutup` | `false` untuk tidak menutup iklan |
@@ -133,6 +140,6 @@ Paling gampang lewat panel. Untuk yang tidak ada di panel, buat `~/.warungbot/co
 - Tata letak bergeser: blok TATA LETAK di `baca.py`.
 - Minigame pindah letak: `tampilan.py` (gambar baru dipetakan ke letak lama, ketukan dibalik), judulnya `dev/judul_baru.py`.
 - Barang baru: tambah nama di `dev/buat_template.py`, jalankan ulang.
-- Alur melayani: `mesin.py`. Minigame: `minigame.py`, `mancing.py`, `sampingan.py`, `angkut.py`, `lawan.py` (preman dan tebak pesanan), `laundry.py`, `padi.py`. Sapa warga: `harian.py`. Restock: `belanja.py`. Iklan: `iklan.py`. Akses HP: `hp.py`.
+- Alur melayani: `mesin.py`. Minigame: `minigame.py`, `mancing.py`, `sampingan.py`, `angkut.py`, `lawan.py` (preman dan tebak pesanan), `laundry.py`, `padi.py`, `ojek.py`. Menagih utang: `tagih.py`. Sapa warga: `harian.py`. Restock: `belanja.py`. Iklan: `iklan.py`. Akses HP: `hp.py`.
 - Tulisan tombol dan angka: `dev/panen.py`.
 - Tes: `python dev/tes.py <folder screenshot> nunito-700.ttf`
