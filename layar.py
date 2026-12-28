@@ -29,6 +29,7 @@ class Bawaan:
         berkas = berkas or os.path.join(os.path.dirname(os.path.abspath(__file__)), "bawaan.npz")
         self.pembaca = pembaca
         self.teks, self.kartun, self.judul_, self.panel, self.kecil = {}, [], {}, [], []
+        self.harga = {}                     # angka harga order ojek
         with np.load(berkas) as d:
             for k in d.files:
                 jenis, _, nama = k.split("|")
@@ -39,6 +40,8 @@ class Bawaan:
                     self.panel.append((nama, *a.shape, a))
                 elif jenis == "kecil":      # huruf stok dan promo di Belanja Online
                     self.kecil.append(({"%": "/", "persen": "%"}.get(nama, nama), *a.shape, a))
+                elif jenis == "harga":
+                    self.harga[nama] = a
                 elif jenis == "sapa":
                     setattr(self, "sapa_" + nama if nama in ("baru", "bantu") else "sapa", a > 127)
                 elif jenis == "judul":

@@ -530,6 +530,10 @@ class Ojek(Lomba):
                 self.jejak = None
 
 
+def rupiah(n):
+    return f"Rp{n:,}".replace(",", ".") if n else "tidak terbaca"
+
+
 class OjekHP:
     """Aplikasi OjekKampung di HP: terima order di malam hari, dan isi bensin kalau tangkinya kosong."""
     nama = "aplikasi ojek"
@@ -546,7 +550,8 @@ class OjekHP:
         self.habis = False                  # tanggal game saat ordernya sudah habis (False = belum)
         self.tunda, self.dibuka, self.gagal_terima = 0.0, False, 0
         self.terlihat = self.diterima = -1e9
-        self.turun, self.buntu, self.nihil, self.layar_lama = 0, 0, False, None
+        self.hari_daftar = False
+        self._mulai_cari(True)
         self.diam = None                    # (gambar kecil, sejak kapan tidak berubah)
 
     # ---------- terima order ----------
@@ -558,15 +563,64 @@ class OjekHP:
             m.jam.time() >= self.tunda and (e is None or e >= m.cfg["energi_min_kerja"])
 
     def tombol_terima(self, a):
-        """Tombol biru "Terima order" paling atas yang terlihat utuh, atau None."""
+        """Titik semua tombol biru "Terima order" yang terlihat utuh, dari atas ke bawah."""
         r = a[200:945].astype(np.int16)
         biru = (r[..., 2] > 200) & (r[..., 0] < 80) & (r[..., 1] > 90) & (r[..., 1] < 160)
         ujung = (biru[:, 968:1000].mean(1) > 0.8) & (biru[:, 1390:1420].mean(1) > 0.8)
-        for y0, y1 in runtun(ujung):
-            # Di atasnya kartu putih; kartu pengemudi yang juga biru tidak begitu.
-            if 56 <= y1 - y0 <= 84 and y0 > 14 and (r[y0 - 14:y0 - 7, 980:1420].min(2) > 200).mean() > 0.8:
-                return 1200, 200 + int(y0 + y1) // 2
-        return None
+        # Di atasnya kartu putih; kartu pengemudi yang juga biru tidak begitu.
+        return [(1200, 200 + int(y0 + y1) // 2) for y0, y1 in runtun(ujung)
+                if 56 <= y1 - y0 <= 84 and y0 > 14 and (r[y0 - 14:y0 - 7, 980:1420].min(2) > 200).mean() > 0.8]
+
+    def harga(self, a, tombol):
+        """[(harga, y)] kartu yang harganya terlihat, dari atas. Harga 0 = kartunya jelas ada tapi tidak terbaca."""
+        r = a[200:945, 1270:1452].astype(np.int16)
+        biru = (r[..., 2] - r[..., 0] > 90) & (r[..., 0] < 120) & (r[..., 2] > 120) & (r[..., 1] < 130)
+        putih = (a[200:945, 1225:1250].min(2) > 215).mean(1)            # kartunya, di kiri harga
+        hasil = []
+        for y0, y1 in runtun(biru[:, 60:].sum(1) > 2):
+            if 12 <= y1 - y0 <= 32 and putih[y0:y1].mean() > 0.7 and y0 >= 24 and y1 + 14 <= len(r):
+                h, y = self._angka_harga(255.0 - r[max(0, y1 - 34):y1 + 14, :, 0]), 200 + int(y0 + y1) // 2
+                if h or self._tombolnya(y, tombol):
+                    hasil.append((h, y))
+        return hasil
+
+    @staticmethod
+    def _tombolnya(y, tombol):
+        """Tombol milik kartu yang harganya di baris y, atau None."""
+        return next((t for t in tombol if 250 < t[1] - y < 520), None)
+
+    def _angka_harga(self, g):
+        """Baca "Rp21.000" (rata kanan) dari gambar gelap-terang g; 0 kalau meragukan."""
+        t = self.m.bawaan.harga
+        nama = list(t)                      # "0".."9", lalu huruf p dari "Rp"
+        T = np.stack([v[:, :20].ravel() for v in t.values()])
+        T = T - T.mean(1, keepdims=True)
+        T /= np.linalg.norm(T, axis=1, keepdims=True)
+
+        def mirip_huruf(x, y):
+            k = g[y:y + 34, max(0, round(x)):round(x) + 20]
+            if k.shape != (34, 20) or k.std() < 12:
+                return np.zeros(len(nama))
+            k = k.ravel() - k.mean()
+            return T @ k / np.linalg.norm(k)
+        angka = [i for i, c in enumerate(nama) if c != "p"]
+        # Letak tepatnya dicari dari tiga angka terakhir.
+        n, x, y = max((sum(mirip_huruf(x + 19.8 * i, y)[angka].max() for i in range(3)), x, y)
+                      for x in range(104, 113) for y in range(0, g.shape[0] - 33))
+        if n < 3 * 0.6:
+            return 0
+        s = "".join(nama[angka[int(mirip_huruf(x + 19.8 * i, y)[angka].argmax())]] for i in range(3))
+        x -= 9
+        for _ in range(3):
+            x -= 19.8
+            v = max((mirip_huruf(x + d, y) for d in (-1, 0, 1)), key=lambda v: v.max())
+            satu, dua = np.argsort(v)[:-3:-1]
+            if nama[satu] == "p":
+                break
+            if v[satu] < 0.6 or v[satu] - v[dua] < 0.04:
+                return 0
+            s = nama[satu] + s
+        return int(s) if len(s) > 3 else 0
 
     def ikon(self, a):
         """Titik ikon OjekKampung di layar depan HP, atau None."""
@@ -625,7 +679,7 @@ class OjekHP:
             a = m._frame()
         if a is not None and self.kenal(a):
             self.dibuka, self.terlihat = True, m.jam.time()
-            self.turun, self.nihil, self.layar_lama = 0, False, None
+            self._mulai_cari(True)
             return True
         m.catat("OjekKampung tidak ketemu di HP, dicoba lagi 15 menit lagi")
         self.tunda = m.jam.time() + 900
@@ -643,42 +697,95 @@ class OjekHP:
             m.jam.sleep(0.8)
 
     def terima(self, a):
-        """Tekan "Terima order" teratas, atau gulung ke bawah sampai ketemu."""
+        """Terima order yang paling mahal: sekali gulung untuk melihat semua harga, lalu cari yang tertinggi."""
         m = self.m
-        m.status = "ojek: mencari order"
-        titik = self.tombol_terima(a)
-        if titik:
-            m.jam.sleep(0.25)
-            a = m._frame()                  # daftarnya bisa masih bergulir: tombolnya harus sudah diam
-            lagi = self.tombol_terima(a) if a is not None and self.kenal(a) else None
-            if lagi is None or abs(lagi[1] - titik[1]) > 4:
-                return
-            m.hp.ketuk(*titik)
-            if m.belanja._tunggu(lambda a: not self.kenal(a), 4) is None:
-                self.gagal_terima += 1
-                if self.gagal_terima >= 3:
-                    self.gagal_terima, self.tunda = 0, m.jam.time() + 600
-                    m.catat("order ojek tidak mau diterima, cek HP. Dicoba lagi 10 menit lagi", True)
-                return
-            self.diterima, self.gagal_terima, self.dibuka = m.jam.time(), 0, True
-            self.turun, self.layar_lama = 0, None
-            if m.energi.akhir is not None:
-                m.energi.akhir = max(0, m.energi.akhir - self.ENERGI)
-            m.catat("ojek: order diterima")
-            m.jam.sleep(0.5)
-            return
+        m.status = "ojek: mencari order termahal"
         kecil = abu(a[210:940:10, 960:1430:10])
+        m.jam.sleep(0.2)
+        a = m._frame()
+        if a is None or not self.kenal(a) or np.abs(abu(a[210:940:10, 960:1430:10]) - kecil).mean() > 1.5:
+            return                          # masih bergulir
+        tombol = self.tombol_terima(a)
+        kartu = self.harga(a, tombol)
+        self._urutkan(kartu)
+        if self.turun >= 70 and tombol:     # daftarnya tidak masuk akal: jangan berputar-putar terus
+            return self._ambil(tombol[0], 0)
+        if self.daftar:
+            dicari = max(self.daftar)
+            for h, y in sorted(kartu, reverse=True):
+                if h < dicari:
+                    break
+                if self._tombolnya(y, tombol):
+                    return self._ambil(self._tombolnya(y, tombol), h)
+                if y > 440:                 # tombolnya masih di bawah layar: naikkan kartunya
+                    return self._gulung(min(300, round((y - 340) / 1.25)), 900)
+            # Letaknya di daftar sudah diketahui: langsung ke arah sana.
+            sini = [self.daftar.index(h) for h, _ in kartu if self.daftar.count(h) == 1]
+            if sini and not self.penuh and self.turun == 0:
+                self.arah = 1 if self.daftar.index(dicari) > sini[0] else -1
         mentok = self.layar_lama is not None and np.abs(kecil - self.layar_lama).mean() < 2
-        if mentok or self.turun >= 10:
-            self.nihil = True
-            if self.dibuka:
-                self.habis = m.harian.hari
-                m.catat("order ojek malam ini sudah habis")
-                self._tutup()
+        if not mentok:
+            self.layar_lama = kecil
+            return self._gulung(260 * self.arah, 500)
+        # Sampai di ujung daftar. Satu lintasan penuh berarti semua harga sudah terlihat.
+        if self.penuh:
+            self.daftar = self.dilihat[::self.arah]
+            if not self.daftar:
+                self.nihil = True
+                if self.dibuka:
+                    self.habis = m.harian.hari
+                    m.catat("order ojek malam ini sudah habis")
+                    self._tutup()
+                return
+            m.catat("harga order ojek: " + ", ".join(rupiah(h) for h in sorted(self.daftar, reverse=True)))
+        self.arah, self.penuh, self.layar_lama = -self.arah, True, None
+        self.dilihat, self.kartu_lama = [], []
+        self._urutkan(kartu)
+
+    def _urutkan(self, kartu):
+        """Catat kartu yang baru muncul. Kartu lama cuma bisa bergeser melawan arah gulungan."""
+        lama = list(self.kartu_lama)
+        for h, y in kartu[::self.arah]:
+            sama = [k for k in lama if k[0] == h and (k[1] - y) * self.arah > -8]
+            if sama:
+                lama.remove(sama[0])
+            else:
+                self.dilihat.append(h)
+        self.kartu_lama = kartu
+
+    def _gulung(self, jauh, ms):
+        self.turun += 1
+        tengah = 660
+        self.m.hp.seret(1200, tengah + jauh // 2, 1200, tengah - jauh // 2, ms)
+        self.m.jam.sleep(0.4)
+
+    def _ambil(self, titik, harga):
+        m = self.m
+        m.hp.ketuk(*titik)
+        if m.belanja._tunggu(lambda a: not self.kenal(a), 4) is None:
+            self.gagal_terima += 1
+            if self.gagal_terima >= 3:
+                self.gagal_terima, self.tunda = 0, m.jam.time() + 600
+                m.catat("order ojek tidak mau diterima, cek HP. Dicoba lagi 10 menit lagi", True)
+                if self.dibuka:
+                    self._tutup()
+            self.sisa = self.digulung = None        # mungkin bensinnya habis: lihat lagi kartunya
             return
-        self.turun, self.layar_lama = self.turun + 1, kecil
-        m.hp.seret(1200, 800, 1200, 520, 400)
+        self.diterima, self.gagal_terima, self.dibuka = m.jam.time(), 0, True
+        if self.daftar and harga in self.daftar:
+            self.daftar.remove(harga)
+        if m.energi.akhir is not None:
+            m.energi.akhir = max(0, m.energi.akhir - self.ENERGI)
+        m.catat("ojek: order diterima" + (", " + rupiah(harga) if harga else ""))
         m.jam.sleep(0.5)
+
+    def _mulai_cari(self, lupa=False):
+        """Aplikasinya baru terbuka. Harga tertinggi yang sudah diketahui tetap dipakai malam itu."""
+        if lupa or self.hari_daftar is not self.m.harian.hari:
+            self.daftar, self.hari_daftar = None, self.m.harian.hari
+        self.turun, self.buntu, self.nihil, self.layar_lama = 0, 0, False, None
+        # Belum tahu harganya: ke atas dulu, supaya lintasan ke bawahnya penuh.
+        self.arah, self.penuh, self.dilihat, self.kartu_lama = 1 if self.daftar else -1, False, [], []
 
     def kenal(self, a):
         return self.m.bawaan.ada_judul(a, "ojekkampung")
@@ -706,7 +813,7 @@ class OjekHP:
     def kerja(self, a):
         m, kini = self.m, self.m.jam.time()
         if kini - self.terlihat > 6 or self.diterima > self.terlihat:       # aplikasinya baru terbuka
-            self.turun, self.nihil, self.layar_lama = 0, False, None
+            self._mulai_cari(self.diterima <= self.terlihat)
         self.terlihat = kini
         otomatis = self.boleh() and not self.nihil
         m.status = "aplikasi ojek: kamu yang pilih order" if m.cfg["terima_ojek"] is False or m.tempat == "luar" else \
@@ -723,9 +830,13 @@ class OjekHP:
         perlu = kosong and (m.cfg["isi_bensin"] or otomatis) or otomatis and self.sisa is None
         if b is None and perlu and self.digulung != (self.sisa, m.ojek.selesai):
             self.digulung = self.sisa, m.ojek.selesai
-            for _ in range(3):
+            for _ in range(14):             # daftarnya bisa panjang: sampai kartunya kelihatan
                 m.hp.seret(1200, 380, 1200, 820, 250)
                 m.jam.sleep(0.3)
+                a = m._frame()
+                if a is None or not self.kenal(a) or self.bensin(a):
+                    break
+            m.jam.sleep(0.5)
             return
         self.buntu = self.buntu + 1 if kosong else 0
         # Sudah digulung tapi bensinnya tetap tidak terbaca (kartunya abu-abu kalau ordernya habis): daftarnya yang menentukan.
