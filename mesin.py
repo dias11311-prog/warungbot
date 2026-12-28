@@ -48,14 +48,16 @@ class Mesin:
         self.tampilan = Tampilan(self.bawaan)
         self._asli = None                   # gambar layar sebelum dikembalikan ke letak lama
         self.konteks = None                 # layar terakhir yang dikenal: "warung", "luar", "mancing", "kerja"
+        self.tempat = None                  # "warung" atau "luar": terakhir Pak Misran kelihatan di mana
         self.belanja = Belanja(self)
         self.harga = Harga(self)
         self.harian = Harian(self)
         self.tagih = Tagih(self)
         self.ojek = Ojek(self)
+        self.ojek_hp = OjekHP(self)
         self.modul = [Popup(self), Kembalian(self), Bungkus(self), Adu(self), Mancing(self),
                       Pilih(self), Pel(self), Gosok(self), Kebun(self), Cuci(self), Noda(self), Packing(self), Antar(self), Angkut(self), Rengginang(self),
-                      StokKurang(self), Padi(self), Preman(self), Tebak(self), Laundry(self), Selipan(self), Obrolan(self), Qris(self), self.ojek, OjekHP(self), Jalan(self)]
+                      StokKurang(self), Padi(self), Preman(self), Tebak(self), Laundry(self), Selipan(self), Obrolan(self), Qris(self), self.ojek, self.ojek_hp, Jalan(self)]
         self.energi = Energi(self)
         self.iklan = Iklan(self)
         self.promosi = Promosi(self)
@@ -423,6 +425,7 @@ class Mesin:
     def _catat_konteks(self, modul):
         if modul.nama == "jalan":
             self.konteks = {"luar": "luar", "warung": "warung"}.get(modul.apa, self.konteks)
+            self.tempat = modul.apa if modul.apa in ("luar", "warung") else self.tempat
         elif modul.nama == "mancing" or modul.nama == "belum diukur":
             self.konteks = "mancing"
         elif modul.nama not in ("popup", "selipan", "obrolan"):
@@ -482,6 +485,7 @@ class Mesin:
         jalan = self.modul[-1]
         if self._modul_akhir is None and jalan.lapang(a) and jalan.kenal(a) and not self._warung_di_luar(a):
             self._asing_sejak, self.terakhir, self.konteks = None, a, "luar"
+            self.tempat = "luar"
             jalan.kerja(a)
             return
         # Minigame butuh cepat: cek dulu apakah masih di layar yang sama seperti tadi.
@@ -504,6 +508,7 @@ class Mesin:
                     return
         else:
             self.terakhir, self.konteks = a, "warung"
+            self.tempat = "warung"
             self.iklan.kenal_game()
         if p != []:
             self._sepi = None

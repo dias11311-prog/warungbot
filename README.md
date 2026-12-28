@@ -53,8 +53,11 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
 - Pembeli datang soal utang: selalu **Tagih penuh**.
 - Utang lewat janji: sekali tiap hari di game, waktu sepi, bot membuka Buku Hutang, menekan cap merah **Tagih!**, lalu selalu
   **Tagih halus**.
-- Ngojol: kamu yang memilih order, bot yang menyetir. Menghindari lubang, polisi tidur, mobil dan motor, mengambil koin yang
+- Ngojol: bot yang menyetir. Menghindari lubang, polisi tidur, mobil dan motor, mengambil koin yang
   jalurnya aman, dan mengerem hanya kalau tidak ada celah. Cara menyetir diganti ke Analog kalau masih Geser.
+- Order ojek diterima sendiri sesudah kamu keluar warung, antara jam 17.00 dan 21.20 di game: Pak Misran diam 5 detik, bot membuka HP,
+  menerima order teratas satu per satu, lalu menutup HP kalau ordernya habis atau energinya di bawah `energi_min_kerja`.
+  Kalau kamu menutup HP-nya sendiri, bot berhenti dulu 10 menit.
 - Bensin ojek dibeli sendiri hanya kalau tangkinya benar-benar kosong, karena sekali beli langsung penuh.
 - Preman minta uang keamanan: selalu **Saya akan lawan!**, lalu bot yang menangkis dan memukul. Menang memakan banyak energi.
 - Minigame tip: Hitung Kembalian Kilat, Bungkus Rapi, dan Tebak Pesanan Langganan.
@@ -109,6 +112,7 @@ Paling gampang lewat panel. Untuk yang tidak ada di panel, buat `~/.warungbot/co
 | `restock_maks_persen_uang` | Batas uang sekali belanja (90) |
 | `utang`, `minigame` | `false` untuk tidak menekan popup itu |
 | `tagih` | `false` supaya bot tidak membuka Buku Hutang untuk menagih yang telat |
+| `terima_ojek` | `false` supaya order ojek kamu yang pilih |
 | `isi_bensin` | `false` supaya bensin ojek tidak dibeli sendiri |
 | `tagih_penuh` | `false` supaya kamu sendiri yang memilih tagih atau ikhlaskan |
 | `lawan_preman` | `false` supaya bot tidak melawan preman |

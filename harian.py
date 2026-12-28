@@ -140,6 +140,7 @@ class Harian:
     def kerja(self, a):
         m = self.m
         self.cek_hari(a)
+        m.ojek_hp.cek_ditutup()
         if self.sapa(a):
             return
         m.energi.akhir = m.energi.persen(a, True)
@@ -148,6 +149,8 @@ class Harian:
         self.tombol_lama = None
         if self.ikut and m.jam.time() - self.ikut > 180:
             self.ikut = 0.0
+        if not self.ikut and m.ojek_hp.buka(a):
+            return
         m.status = "di luar warung, kamu yang jalan"
         m.jam.sleep(0.03)
 

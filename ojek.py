@@ -10,6 +10,8 @@ import threading
 
 import numpy as np
 
+from baca import potongan
+from layar import abu, cari_teks
 from sampingan import Lomba
 
 X0, Y0 = 1200, 351
@@ -529,14 +531,154 @@ class Ojek(Lomba):
 
 
 class OjekHP:
-    """Aplikasi OjekKampung di HP: isi bensin kalau tangkinya kosong. Ordernya tetap pemain yang pilih."""
+    """Aplikasi OjekKampung di HP: terima order di malam hari, dan isi bensin kalau tangkinya kosong."""
     nama = "aplikasi ojek"
     KIRI, KANAN = 940, 1445
+    IKON_HP, BERANDA, TUTUP = (2190, 700), (1200, 997), (1370, 997)
+    BUKA, SELESAI = 17 * 60, 21 * 60 + 20   # jam narik di game 17.00 sampai 21.30
+    ENERGI = 11                             # energi yang terpakai tiap order
+    DIAM = 5                                # detik Pak Misran berdiri diam sebelum HP-nya dibuka
 
     def __init__(self, mesin):
         self.m = mesin
         self.sisa = None                    # isi tangki yang terakhir terbaca
         self.lagi, self.gagal, self.digulung = 0.0, 0, None
+        self.habis = False                  # tanggal game saat ordernya sudah habis (False = belum)
+        self.tunda, self.dibuka, self.gagal_terima = 0.0, False, 0
+        self.terlihat = self.diterima = -1e9
+        self.turun, self.buntu, self.nihil, self.layar_lama = 0, 0, False, None
+        self.diam = None                    # (gambar kecil, sejak kapan tidak berubah)
+
+    # ---------- terima order ----------
+    def boleh(self):
+        """Terima order sendiri? Hanya sesudah keluar warung, dan energinya masih cukup."""
+        m = self.m
+        e = m.energi.akhir
+        return m.cfg["terima_ojek"] and m.cfg["sampingan"] and "ojek" not in m.cfg["game_mati"] and m.tempat == "luar" and \
+            m.jam.time() >= self.tunda and (e is None or e >= m.cfg["energi_min_kerja"])
+
+    def tombol_terima(self, a):
+        """Tombol biru "Terima order" paling atas yang terlihat utuh, atau None."""
+        r = a[200:945].astype(np.int16)
+        biru = (r[..., 2] > 200) & (r[..., 0] < 80) & (r[..., 1] > 90) & (r[..., 1] < 160)
+        ujung = (biru[:, 968:1000].mean(1) > 0.8) & (biru[:, 1390:1420].mean(1) > 0.8)
+        for y0, y1 in runtun(ujung):
+            # Di atasnya kartu putih; kartu pengemudi yang juga biru tidak begitu.
+            if 56 <= y1 - y0 <= 84 and y0 > 14 and (r[y0 - 14:y0 - 7, 980:1420].min(2) > 200).mean() > 0.8:
+                return 1200, 200 + int(y0 + y1) // 2
+        return None
+
+    def ikon(self, a):
+        """Titik ikon OjekKampung di layar depan HP, atau None."""
+        r = a[290:945:4, 930:1470:4].astype(np.int16)
+        t = self.m.bawaan.judul_["ikon ojek"][2]
+        h, w = t.shape
+        for x, y, p in potongan((r[..., 2] > 170) & (r[..., 0] < 100) & (r[..., 1] < 175) & (r[..., 2] - r[..., 0] > 100)):
+            if 14 <= p.shape[0] <= 30 and 14 <= p.shape[1] <= 30:
+                cx, cy = 930 + x * 4 + p.shape[1] * 2, 290 + y * 4 + p.shape[0] * 2
+                area = abu(a[cy - h // 2 - 10:cy + h // 2 + 10, cx - w // 2 - 10:cx + w // 2 + 10])
+                if cari_teks(area, t) > 0.75:
+                    return cx, cy
+        return None
+
+    def cek_ditutup(self):
+        """Pemain menutup sendiri aplikasi ojeknya: jangan direbut."""
+        kini = self.m.jam.time()
+        if self.boleh() and not self.nihil and kini - self.terlihat < 20 and self.terlihat > self.diterima:
+            self.terlihat, self.tunda = -1e9, kini + 600
+            self.m.catat("aplikasi ojek ditutup, terima order berhenti dulu 10 menit")
+
+    def buka(self, a):
+        """Dipanggil selagi di luar warung. True kalau HP-nya dibuka untuk narik ojek."""
+        m, kini = self.m, self.m.jam.time()
+        kecil = abu(a[400:800:8, 800:1700:8])
+        if self.diam is None or np.median(np.abs(kecil - self.diam[0])) > 3:
+            self.diam = (kecil, kini)
+        if not self.boleh() or kini - self.diam[1] < self.DIAM or kini - self.diterima < 20 or \
+                (self.habis is not False and self.habis is m.harian.hari):
+            return False
+        jam = m.harian.jam(a)
+        if jam is None or not self.BUKA <= jam <= self.SELESAI:
+            return False
+        m.catat("sudah di luar warung dan jam narik, buka OjekKampung")
+        self.diam = None
+        m.hp.ketuk(*self.IKON_HP)
+        tunggu, b = m.belanja._tunggu, m.bawaan
+        a = tunggu(lambda a: b.ada_judul(a, "tutup hp"), 4)
+        for n in range(4):
+            if a is None:
+                break
+            m.jam.sleep(0.5)                # HP-nya masih bergerak
+            a = m._frame()
+            if a is None or self.kenal(a):
+                break
+            titik = self.ikon(a)
+            if titik:
+                m.hp.ketuk(*titik)
+                a = tunggu(self.kenal, 4)
+                break
+            if n == 0:
+                m.hp.ketuk(*self.BERANDA)
+            else:
+                m.hp.seret(1200, 780, 1200, 460, 400)
+            m.jam.sleep(0.4)
+            a = m._frame()
+        if a is not None and self.kenal(a):
+            self.dibuka, self.terlihat = True, m.jam.time()
+            self.turun, self.nihil, self.layar_lama = 0, False, None
+            return True
+        m.catat("OjekKampung tidak ketemu di HP, dicoba lagi 15 menit lagi")
+        self.tunda = m.jam.time() + 900
+        self._tutup()
+        return True
+
+    def _tutup(self):
+        m = self.m
+        self.dibuka, self.terlihat = False, -1e9
+        for _ in range(4):
+            a = m._frame()
+            if a is None or not m.bawaan.ada_judul(a, "tutup hp"):
+                return
+            m.hp.ketuk(*self.TUTUP)
+            m.jam.sleep(0.8)
+
+    def terima(self, a):
+        """Tekan "Terima order" teratas, atau gulung ke bawah sampai ketemu."""
+        m = self.m
+        m.status = "ojek: mencari order"
+        titik = self.tombol_terima(a)
+        if titik:
+            m.jam.sleep(0.25)
+            a = m._frame()                  # daftarnya bisa masih bergulir: tombolnya harus sudah diam
+            lagi = self.tombol_terima(a) if a is not None and self.kenal(a) else None
+            if lagi is None or abs(lagi[1] - titik[1]) > 4:
+                return
+            m.hp.ketuk(*titik)
+            if m.belanja._tunggu(lambda a: not self.kenal(a), 4) is None:
+                self.gagal_terima += 1
+                if self.gagal_terima >= 3:
+                    self.gagal_terima, self.tunda = 0, m.jam.time() + 600
+                    m.catat("order ojek tidak mau diterima, cek HP. Dicoba lagi 10 menit lagi", True)
+                return
+            self.diterima, self.gagal_terima, self.dibuka = m.jam.time(), 0, True
+            self.turun, self.layar_lama = 0, None
+            if m.energi.akhir is not None:
+                m.energi.akhir = max(0, m.energi.akhir - self.ENERGI)
+            m.catat("ojek: order diterima")
+            m.jam.sleep(0.5)
+            return
+        kecil = abu(a[210:940:10, 960:1430:10])
+        mentok = self.layar_lama is not None and np.abs(kecil - self.layar_lama).mean() < 2
+        if mentok or self.turun >= 10:
+            self.nihil = True
+            if self.dibuka:
+                self.habis = m.harian.hari
+                m.catat("order ojek malam ini sudah habis")
+                self._tutup()
+            return
+        self.turun, self.layar_lama = self.turun + 1, kecil
+        m.hp.seret(1200, 800, 1200, 520, 400)
+        m.jam.sleep(0.5)
 
     def kenal(self, a):
         return self.m.bawaan.ada_judul(a, "ojekkampung")
@@ -563,25 +705,40 @@ class OjekHP:
 
     def kerja(self, a):
         m, kini = self.m, self.m.jam.time()
-        m.status = "aplikasi ojek: kamu yang pilih order"
+        if kini - self.terlihat > 6 or self.diterima > self.terlihat:       # aplikasinya baru terbuka
+            self.turun, self.nihil, self.layar_lama = 0, False, None
+        self.terlihat = kini
+        otomatis = self.boleh() and not self.nihil
+        m.status = "aplikasi ojek: kamu yang pilih order" if m.cfg["terima_ojek"] is False or m.tempat == "luar" else \
+            "aplikasi ojek: order diterima sendiri kalau sudah di luar warung"
         b = self.bensin(a)
         if b:
             if self.sisa != b[0]:
                 m.catat(f"bensin ojek cukup untuk {b[0]} order")
-            self.sisa, m.ojek.selesai = b[0], 0
-        if not m.cfg["isi_bensin"] or kini < self.lagi:
-            m.jam.sleep(0.4)
-            return
-        if b and b[0] == 0 and b[1]:
-            return self.beli(b[1])
-        # Kartu bensinnya tergulung ke atas: lihat sekali kalau menurut hitungan sudah habis.
-        habis = self.sisa is not None and self.sisa - m.ojek.selesai <= 0
-        if b is None and habis and self.digulung != m.ojek.selesai:
-            self.digulung = m.ojek.selesai
+            self.sisa, m.ojek.selesai, self.digulung = b[0], 0, None
+            if b[0] == 0 and b[1] and m.cfg["isi_bensin"] and kini >= self.lagi:
+                return self.beli(b[1])
+        kosong = self.sisa is not None and self.sisa - m.ojek.selesai <= 0
+        # Kartu bensinnya tergulung ke atas: dilihat sekali kalau belum pernah terbaca atau menurut hitungan sudah habis.
+        perlu = kosong and (m.cfg["isi_bensin"] or otomatis) or otomatis and self.sisa is None
+        if b is None and perlu and self.digulung != (self.sisa, m.ojek.selesai):
+            self.digulung = self.sisa, m.ojek.selesai
             for _ in range(3):
                 m.hp.seret(1200, 380, 1200, 820, 250)
                 m.jam.sleep(0.3)
             return
+        self.buntu = self.buntu + 1 if kosong else 0
+        # Sudah digulung tapi bensinnya tetap tidak terbaca (kartunya abu-abu kalau ordernya habis): daftarnya yang menentukan.
+        if otomatis and (not kosong or b is None and self.buntu > 4):
+            return self.terima(a)
+        if otomatis and self.dibuka and self.buntu >= 10:       # HP dibuka bot: jangan dibiarkan terbuka terus
+            m.catat("bensin ojek kosong dan belum terisi, terima order dicoba lagi 15 menit lagi", True)
+            self.buntu, self.nihil, self.digulung, self.tunda = 0, True, None, kini + 900
+            return self._tutup()
+        if self.dibuka and self.nihil is False and not otomatis and kini >= self.tunda and m.cfg["terima_ojek"] and m.tempat == "luar":
+            m.catat("energi tinggal sedikit, ojek berhenti dulu")
+            self.nihil = True
+            return self._tutup()
         m.jam.sleep(0.4)
 
     def beli(self, titik):

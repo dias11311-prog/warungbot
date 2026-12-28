@@ -25,6 +25,7 @@ FITUR = [
         ("sapa_warga", "Sapa warga", "Sekali sehari per orang"),
         ("mancing", "Mancing", "Tombol Lanjut tetap kamu"),
         ("sampingan", "Kerja sampingan", "Mati: semua ikut mati"),
+        ("terima_ojek", "Terima order ojek", "Malam, sesudah keluar warung"),
         ("isi_bensin", "Isi bensin ojek", "Kalau tangkinya habis"),
         ("iklan_tutup", "Tutup iklan", "Tekan X kalau selesai"),
         ("upah_otomatis", "Terima upah biasa sendiri", "Mati: kamu bisa pilih 2x lewat iklan"),
