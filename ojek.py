@@ -24,12 +24,16 @@ KAMERA, IKUT = 3.3, 0.515                   # kamera mengejar -0,515 x letak mot
 DEPAN = {"rintangan": 1.6, "kendaraan": 2.25}
 BELAKANG = 1.3                              # sudah lewat kalau ujung belakangnya di sini
 SELA = {"rintangan": (0.5, 0.2), "kendaraan": (0.4, 0.2)}     # daerah nyaris kena: (panjang, bagian ruginya)
-BERAT = {"rintangan": 90, "kendaraan": 600}           # menabrak kendaraan langsung mengakhiri perjalanan
-MEPET = {"rintangan": 0.1, "kendaraan": 0.1}           # jarak samping paling sempit
+# Bobotnya mengikuti uang, satu koin (Rp500) = 25. Dari layar hasil: hasil = 40% + 0,6 x nyawa, tip bintang = Rp5.000 x hasil.
+# Lubang atau polisi tidur -12..24% nyawa = Rp360-720 (setengahnya kalau sambil direm); menabrak kendaraan menghanguskan
+# tip bintang, 8% ongkos dan semua koin sesudahnya, Rp7.000-10.000. Kendaraan dilebihkan karena letaknya tidak selalu pasti.
+BERAT = {"rintangan": 45, "kendaraan": 600}
+MEPET = {"rintangan": 0.07, "kendaraan": 0.18}           # jarak samping paling sempit
 KOIN, LAYANG = 2.05, 0.78                   # koin terambil di jarak 2,05; melayang, jadi jarak aslinya 0,78 x yang terlihat
-UNTUNG = 20                                 # nilai satu koin; bandingkan dengan BERAT
+UNTUNG = 25                                 # nilai satu koin, bandingkan dengan BERAT
 SOROT = np.array((0.675, 0.6, 0.43), np.float32)    # arah warna sorot lampu jalan di aspal malam
 GAGANG, JAUH, REM = (289, 909), 105, (2130, 945)
+SAMAR = 9, 14                               # beda warna dari aspal di siang hari; aspalnya sendiri cuma goyang 1-3
 PANJANG = {"rintangan": 0.45, "kendaraan": 1.3}       # rintangan: lubang dan polisi tidur, selebar satu lajur
 
 
@@ -140,7 +144,7 @@ def pengendara(a, c, v, q, aspal):
         return False
     jalan = aspal[int(np.abs(H - 0.8 * h).argmin())]
     # Bajunya gelap dari pinggang sampai helm. Trotoar di pinggir belang putih, jadi tidak ikut lolos.
-    if jalan[2] > jalan[0] + 12:            # malam: aspalnya sendiri sudah gelap
+    if jalan[2] > jalan[0] + 12 and jalan.mean() < 105:            # malam: aspalnya sendiri sudah gelap
         return bool((r.max(2) < 0.62 * jalan.max()).mean() > 0.72)
     return bool((r.max(2) < jalan.max() - 14).mean() > 0.55)
 
@@ -153,13 +157,15 @@ def lihat(a, c, p=None, ingat=None, awal=False):
     b = dari_atas(a, c)
     aspal, dasar = warna_aspal(b, ingat)[:, :, None]
     d = b - aspal
-    malam = float(aspal[..., 2].mean()) > float(aspal[..., 0].mean())
+    malam = float(aspal[..., 2].mean()) > float(aspal[..., 0].mean()) and float(aspal.mean()) < 105    # siang juga agak biru, tapi terang
     if malam:                               # sorot lampu jalan: terang ke satu arah warna saja
         e = b - dasar
         s = (e @ SOROT).clip(0, 185)[..., None]
         beda = np.abs(e - s * SOROT).max(2) > 21
     else:
-        beda = (np.abs(d - d.mean(2, keepdims=True)).max(2) > 22) | (np.abs(d).max(2) > 38)
+        beda = (np.abs(d - d.mean(2, keepdims=True)).max(2) > SAMAR[0]) | (np.abs(d).max(2) > SAMAR[1])
+        tepi = np.abs(W) > 0.78             # garis tepi jalan bisa meleset sedikit
+        beda[:, tepi] &= np.abs(d[:, tepi]).max(2) > 38
     k = np.minimum(b[..., 0], b[..., 1]) - b[..., 2]
     ka = np.minimum(aspal[..., 0], aspal[..., 1]) - aspal[..., 2]
     kuning = (k - ka > 42) & (b[..., 0] - b[..., 1] < 50) & (b[..., 0] > 120)
@@ -230,6 +236,7 @@ def lihat(a, c, p=None, ingat=None, awal=False):
     padat = kotak_rata(beda, 1, 5)
     padat[:, ~dalam] = 0
     x = (W[None] + c) * H[:, None]
+    semua = beda.copy()
     for _ in range(9):
         baris = np.flatnonzero((padat > 0.5).any(1))
         if not len(baris):
@@ -250,9 +257,17 @@ def lihat(a, c, p=None, ingat=None, awal=False):
         if lubang:                          # cincinnya melewati garis lajur; letaknya selalu di tengah lajur
             t = min(LAJUR, key=lambda v: abs(v - (v0 + v1) / 2))
             v0, v1 = t - 0.33, t + 0.33
+        rata = False
+        if not (lubang or malam) and Q[i] > 3.6:       # kendaraan berdiri tegak; lubang dan polisi tidur di kejauhan cuma pita tipis
+            atasnya = ((H > 0.5 * H[i]) & (H < 0.8 * H[i]))[:, None] & (np.abs(x - (v0 + v1 + 2 * c) / 2 * H[i]) < max(0.05, (v1 - v0) / 2) * H[i])
+            rata = semua[atasnya].mean() < 0.12 if atasnya.any() else False
         x0, x1 = (v0 + c) * H[i] - 0.04 * H[i], (v1 + c) * H[i] + 0.04 * H[i]
-        tutup = (x >= x0) & (x <= x1) & ((H > (0.72 if lubang else 0.33) * H[i]) & (H <= H[i] + 1))[:, None]
-        if v1 - v0 > 0.07:
+        tutup = (x >= x0) & (x <= x1) & ((H > (0.72 if lubang or rata else 0.33) * H[i]) & (H <= H[i] + 1))[:, None]
+        if rata:
+            t = min(LAJUR, key=lambda v: abs(v - (v0 + v1) / 2))
+            if v1 - v0 > 0.3 and abs(t - (v0 + v1) / 2) < 0.2:
+                benda.append({"jenis": "rintangan", "v0": t - 0.33, "v1": t + 0.33, "q": float(Q[i])})
+        elif v1 - v0 > 0.07:
             tengah, w = (v0 + v1) / 2, max(0.17, (v1 - v0) / 2)
             if not lubang:
                 v0, v1 = tengah - w, tengah + w
@@ -374,7 +389,7 @@ class Jalur:
                             (b["v0"] + c) / b["q"] < (u[1] + c) / o["q"] and (b["v1"] + c) / b["q"] > (u[0] + c) / o["q"]
                             for b in benda)
                 o["hilang"] += 0.34 if tutup else 1
-        habis = lambda o: 1.5 if o["jenis"] == "koin" else BELAKANG - PANJANG[o["jenis"]]
+        habis = lambda o: 1.5 if o["jenis"] == "koin" else BELAKANG - PANJANG[o["jenis"]] - (0.6 if o["jenis"] == "kendaraan" else 0)
         return [o for o in daftar + baru if o["hilang"] < 3 and o["q"] > habis(o) and not (o["n"] == 1 and t - o["t"] > 0.3)]
 
     def isi(self, t, benda, koin, c=0.0, rem=False, terukur=None):
@@ -387,9 +402,11 @@ class Jalur:
             for o in self.benda)]
 
 
-DETIK = 2.0                                 # sejauh ini rencananya ke depan
+DETIK = 3.0                                 # sejauh ini rencananya ke depan
 ONGKOS_REM = 1.0, 1.0                       # sekali injak, dan tiap detik diinjak
 SETIA = 1.5                                 # ongkos berbalik arah di tengah belokan
+REDAM = 0.5                                 # lubang sambil direm
+SERONG = 0.3                                # bagian ruginya kalau lewat hampir mepet kendaraan
 LETAK = np.arange(-6, 7) * 0.105            # pilihan letak samping, satu langkah = 0,05 detik joystick penuh
 LANGKAH = 0.105 / SAMPING
 # Pilihan mengerem: (mulai, lama) dalam detik. Yang mulainya 0 berarti rem diinjak sekarang.
@@ -441,11 +458,15 @@ def rencana(p, jalur, awal, rem=False, boleh_rem=True, arah=0):
         for u in laju:
             q = o["q"] - D + u * t
             ujung = q + PANJANG[o["jenis"]]
+            if not lubang and o["q"] < 1.9:     # sudah di bawah layar: letaknya tinggal kira-kira
+                ujung = ujung + 0.1
             depan = DEPAN[o["jenis"]]
             kena = (q < depan) & (ujung > BELAKANG)
             dekat = (q < depan + SELA[o["jenis"]][0]) & (ujung > BELAKANG - 0.2)
             b = berat * pasti / len(laju) * (0.6 if o["n"] < 2 else 1)
-            rugi += (kena * b)[..., None] * (sela < mepet)
+            if lubang:                      # sambil direm rusaknya kira-kira setengah
+                b = b * np.where(V < 0.75 * jalur.penuh, REDAM, 1)
+            rugi += (kena * b)[..., None] * ((sela < mepet) + SERONG * ((sela >= mepet) & (sela < mepet + 0.1)) * (not lubang))
             rugi += (dekat * b * SELA[o["jenis"]][1])[..., None] * (sela < mepet) + (dekat * (1.5 if lubang else 5.0))[..., None] * (sela < mepet + 0.1)
     baris = np.arange(len(D))
     for o in jalur.koin:
