@@ -48,7 +48,9 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
   cuma kekurangannya (stok 8 beli 7). Promo 15% ke atas sampai total 20.
   Daftar belanja selalu digulung ke paling atas, sebelum mengisi keranjang dan sebelum checkout.
   Barang yang sedang diantar kurir tidak dibeli lagi (paling lama `restock_tunggu_kurir` detik); barang merah lain tetap dibeli.
-  Tidak ada batas berapa kali restock sehari. Kalau gagal, dicoba lagi 40 detik kemudian, lalu makin jarang.
+  Tidak ada batas berapa kali restock sehari. Kalau gagal, dicoba lagi belasan detik kemudian, paling lama 90 detik (uang kurang: 3 menit).
+  Tidak menunggu sepi: jam game berhenti selama HP terbuka, jadi belanja juga jalan selagi ada pembeli.
+  Pesanan yang tertulis HABIS dilengkapi begitu kurir datang.
   Paling banyak memakai 90% uang. Uang sedikit: tiap barang dapat 10 dulu.
 - Pembeli datang soal utang: selalu **Tagih penuh**.
 - Utang lewat janji: sekali tiap hari di game, waktu sepi, bot membuka Buku Hutang, menekan cap merah **Tagih!**, lalu selalu
@@ -62,7 +64,7 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
 - Cek QRIS: menyeret HP pembeli ke kode QR, lalu menolak bukti yang gagal, beda nominal, beda nama toko (walau cuma satu huruf), atau bukan hari ini. Alasannya ditulis di Catatan.
 - Pesanan borongan langsung diterima (bisa dimatikan di panel).
 - Harga jual: label rak yang hijau (kemurahan) atau oranye (kemahalan) disamakan dengan harga pasaran atau disarankan,
-  lewat HP > Harga Jual, saat warung sepi.
+  lewat HP > Harga Jual. Popup **Pembeli mengeluh**: tekan **Oke, aku cek**, lalu semua harga diperiksa.
 - Popup "Stok belum cukup": bot belanja lewat HP, lalu menunggu kurir.
 - Kerja sampingan: nasi kotak, bikin rengginang, bagi sembako, gosok sajadah, pel Wipol, cuci piring, telusuri noda, packing pesanan, antar pesanan, angkut material, laundry Mba Giska, panen padi, kebun buah, dan ngojol.
   Panen padi: yang kuning disabet, garisnya diputus di padi hijau (-1). Kebun: berhenti sendiri kalau tasnya penuh.
@@ -126,7 +128,7 @@ Paling gampang lewat panel. Untuk yang tidak ada di panel, buat `~/.warungbot/co
 | `sampingan_kelipatan` | Berhenti di sekian kali target (2 = bonus penuh) |
 | `upah_otomatis` | `true` supaya bot langsung menerima upah biasa |
 | `energi_min` | Ngopi/makan di energi segini. `0` = mati |
-| `jam_tutup` | Lewat jam ini (jam di dalam game) tombol Buka Warung tidak ditekan lagi sampai besok (18.30) |
+| `jam_tutup` | Lewat jam ini (jam di dalam game) tombol Buka Warung tidak ditekan lagi sampai besok (18.30). Bulan puasa (Maret di game) otomatis sampai 20.00 |
 | `energi_min_kerja` | Tawaran kerja ditolak di bawah energi segini (20) |
 | `sapa_warga` | `false` untuk tidak menyapa warga |
 | `buka_warung` | `false` untuk tidak membuka warung sendiri |

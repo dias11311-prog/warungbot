@@ -65,6 +65,8 @@ class Mesin:
         self._diam = [None, 0.0, False]     # [keadaan, sejak, sudah dicatat]: untuk mencatat kenapa bot diam
         self._cek_luar = 0.0
         self._sepi = None                   # sejak kapan tidak ada pembeli
+        self.saat_ramai = True              # belanja dan harga juga boleh diurus selagi ada pembeli
+        self._cek_ramai, self._rugi, self._coba_habis, self._ramai_lagi = 0.0, 0, 0.0, 0.0
         self._slot_kosong = set()           # slot yang isinya bukan barang
         self.jeda = self._jeda_atur = cfg["jeda_ketuk"]     # melambat sendiri kalau ada ketukan yang hilang
         try:
@@ -236,13 +238,29 @@ class Mesin:
         else:
             self.hp.ketuk_banyak(titik, self.jeda)
 
+    def _tunggu_stok(self, a, p):
+        """Sisa pesanannya tertulis HABIS: begitu kurir datang dan raknya terisi, langsung diambilkan."""
+        self.status = "barangnya habis, menunggu kurir"
+        kini = self.jam.time()
+        if kini - self._coba_habis >= 1.5:
+            titik = [t for t in (self._slot(b, a) for b in p if b.get("habis")) if t]
+            titik = [t for t in titik if self.belanja.sisa(a, *t) != 0]
+            if titik:
+                self._coba_habis = kini
+                self.catat("stoknya sudah datang, pesanan yang tadi habis dilengkapi")
+                self._ketuk_barang(titik)
+                self.jam.sleep(0.4)
+                return
+        self.jam.sleep(0.15)
+
     def layani(self, layar, pesanan):
         mulai, sebagian = self.jam.time(), False
         if self._jeda_atur != self.cfg["jeda_ketuk"]:       # baru diubah dari panel
             self.jeda = self._jeda_atur = self.cfg["jeda_ketuk"]
         # Kalau ada yang belum jelas (kertas masih bergerak), baca ulang sampai dua kali sama.
         for _ in range(8):
-            if all(b["lengkap"] or (b["nama"] and b["jumlah"]) for b in pesanan):
+            if all(b["lengkap"] or b.get("habis") or (b["nama"] and b["jumlah"]) for b in pesanan):
+                sebagian = any(b.get("habis") for b in pesanan)
                 break
             lama = [(b["nama"], b["jumlah"]) for b in pesanan]
             self.jam.sleep(0.08)
@@ -314,6 +332,10 @@ class Mesin:
             siap = [i for i in siap if slot[i] is not None]
             if not siap:
                 self.jam.sleep(0.1)
+                # Sisanya macet, biasanya karena stoknya kosong: jangan cuma ditunggu, belanja sekarang.
+                a, p = self._baca()
+                if p and self._urus_ramai(a, p):
+                    return
                 hasil = self._cek(tanda, ada)
                 if hasil is None:
                     break
@@ -454,6 +476,36 @@ class Mesin:
         self._cek_luar = 0.0 if ada else kini
         return ada
 
+    def _urus_ramai(self, a, p):
+        """Stok dan harga diurus walaupun ada pembeli: jam game berhenti selama HP terbuka, jadi pembelinya menunggu.
+
+        Menunggu sepi saja tidak cukup: kalau warungnya ramai terus, stoknya keburu habis.
+        """
+        kini = self.jam.time()
+        if not self.saat_ramai and kini > self._ramai_lagi:
+            self.saat_ramai, self._rugi = True, 2       # sekali lagi; gagal berarti menunggu sepi lagi
+        if not p or not self.saat_ramai or kini - self._cek_ramai < 3:
+            return False
+        self._cek_ramai = kini
+        if self.belanja.perlu(a):
+            alat, kerja = self.belanja, self.belanja.kerja
+        elif self.harga.perlu(a):
+            alat, kerja = self.harga, lambda: self.harga.kerja(self.harga.salah(a))
+        else:
+            return False
+        kerja()
+        # Kalau ternyata HP tidak bisa dibuka atau pembelinya malah pergi, kembali ke cara lama.
+        b = self.belanja._tunggu(lambda b: self.pembaca.pesanan(b) is not None, 2)
+        q = self.pembaca.pesanan(b) if b is not None else None
+        if not alat.terbuka or q is not None and self._tanda(q) != self._tanda(p):
+            self._rugi += 1
+            if self._rugi >= 3:
+                self.saat_ramai, self._ramai_lagi = False, self.jam.time() + 300
+                self.catat("belanja selagi ada pembeli tidak berhasil, sekarang menunggu sepi dulu")
+        elif q is not None:
+            self._rugi = 0
+        return True
+
     def _kerjakan(self, modul, a):
         if self._dimatikan(modul, a):
             self.status = "dimatikan di panel, kamu yang main"
@@ -513,6 +565,8 @@ class Mesin:
             self.iklan.kenal_game()
         if p != []:
             self._sepi = None
+        if self._urus_ramai(a, p):
+            return
         belum = p and any(not b["lengkap"] and (b["jumlah"] is None or b["jumlah"][0] < b["jumlah"][1]) for b in p)
         if belum:
             self._asing_sejak = None
@@ -520,7 +574,11 @@ class Mesin:
                 self.status = "melayani dimatikan di panel, kamu yang layani"
                 self.jam.sleep(0.4)
                 return
-            self.layani(a, p)
+            if any(b.get("habis") for b in p) and all(b.get("habis") or b["lengkap"] or b["jumlah"] and
+                                                      b["jumlah"][0] >= b["jumlah"][1] for b in p):
+                self._tunggu_stok(a, p)
+            else:
+                self.layani(a, p)
             return
         t = self._tombol_terlihat(a) if self.hp.game_di_depan() else None
         if t:

@@ -22,7 +22,7 @@ class Popup:
 
     def __init__(self, mesin):
         self.m = mesin
-        self.pilih = {"Pesanan borongan": "borongan", "Kasih utang": "utang", "Main!": "minigame", "Saya akan lawan!": "lawan_preman", "Tagih penuh": "tagih_penuh", "Lanjut": None, "Buka Warung": "buka_warung", "Mantap!": None,
+        self.pilih = {"Pesanan borongan": "borongan", "Kasih utang": "utang", "Main!": "minigame", "Saya akan lawan!": "lawan_preman", "Tagih penuh": "tagih_penuh", "Oke, aku cek": "harga", "Lanjut": None, "Buka Warung": "buka_warung", "Mantap!": None,
                       "Serahkan pesanan": None}
         self.dana_coba, self.dana_kapan = 0, -1e9
 
@@ -81,6 +81,11 @@ class Popup:
         self.biarkan = bool(self.hasil) and self.hasil[0] == "Lanjut" and self.hasil_mancing(a)
         return self.diam or self.hasil is not None
 
+    def menunggu(self, a):
+        """Popup yang harus dijawab sudah di depan: urusan lain (belanja, harga, buku) dihentikan dulu."""
+        return bool(self.m.bawaan.tombol(a, ["Main!", "Kasih utang", "Tagih penuh", "Saya akan lawan!", "Oke, aku cek"])) \
+            or self.m.bawaan.ada_judul(a, "pesanan borongan")
+
     def hasil_mancing(self, a):
         """Kartu hasil mancing: jangan dilanjutkan sendiri, pemain bisa memilih kali 2 lewat iklan."""
         n = self.m.tampilan.nama(a, redup=True)
@@ -108,6 +113,8 @@ class Popup:
         self.m.catat("popup: " + nama)
         self.m.hp.ketuk(x, y)
         self.m.jam.sleep(0.7)
+        if nama == "Oke, aku cek":
+            self.m.harga.kerja()
 
 
 def pecahan(sisa, laci):

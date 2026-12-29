@@ -85,8 +85,19 @@ class Harian:
 
     def sudah_tutup(self, a):
         """True kalau warung jangan dibuka lagi hari ini."""
-        t = self.jam(a)
-        return t is not None and t >= menit(self.m.cfg["jam_tutup"])
+        t, batas = self.jam(a), menit(self.m.cfg["jam_tutup"])
+        if t is not None and batas <= t < menit("20.00") and self.puasa(a):
+            return False                    # bulan puasa warungnya boleh buka lebih malam
+        return t is not None and t >= batas
+
+    def puasa(self, a):
+        """Tanggal di pojok kiri atas berakhiran MAR: bulan puasa di dalam game."""
+        k = kotak(a[126:158, 104:330].min(2) > 165)
+        if k is None or k.shape[0] < 16 or k.shape[1] < 90:
+            return False
+        k, t = ubah_ukuran(k, 24, round(24 * k.shape[1] / k.shape[0])), self.m.bawaan.sapa_mar
+        w = t.shape[1]
+        return max(mirip(k[:, k.shape[1] - w - g:k.shape[1] - g], t) for g in (0, 1, 2)) > 0.75
 
     # ---------- hari ----------
     def tanggal(self, a):

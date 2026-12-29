@@ -212,7 +212,9 @@ class Pembaca:
         if beda.shape[0] < 95:
             return []                       # kertas pendek: "Menunggu pembeli..."
         hijau = (g[..., 1] - g[..., 0] > 15) & (beda > 120)
-        satu = self._satu_kolom(beda, hijau) or [
+        # HABIS merah tua (208, 56, 35), angka biasa jingga (197, 103, 35).
+        merah = (g[..., 0] > 150) & (g[..., 1] < 85) & (g[..., 0] - g[..., 1] > 110)
+        satu = self._satu_kolom(beda, hijau, merah) or [
             {"nama": None, "gambar": None, "jumlah": None, "lengkap": False}]
         if beda.shape[1] < LEBAR_DUA_KOLOM:
             return satu
@@ -235,6 +237,7 @@ class Pembaca:
         r, h = warna[..., 0], warna[..., 1]
         hijau = (h - r > 15) & (beda > 120)
         jingga = (r - h > 45) & (r > 130) & (beda > 90)
+        merah = (r > 150) & (h < 85) & (r - h > 110)
         kiri, kanan = [], []
         # Jarak ikon ke tulisan beda-beda antar kertas: diukur, bukan dihafal.
         awal = self._awal_tulisan(beda, 52, 92, KIRI_NAMA), self._awal_tulisan(beda, l // 2 + 40, l // 2 + 82, l // 2 + 66)
@@ -243,18 +246,18 @@ class Pembaca:
                 continue
             for hasil, x0, x1 in ((kiri, awal[0] - 16, l // 2 + 5), (kanan, awal[1] - 16, l - 7)):
                 s = slice(y0 + 4, y1 - 2)
-                b = self._sel(beda[s, x0:x1], jingga[s, x0:x1], hijau[s, x0:x1], 16)
+                b = self._sel(beda[s, x0:x1], jingga[s, x0:x1], hijau[s, x0:x1], merah[s, x0:x1], 16)
                 if b:
                     b["ikon"] = warna[s, max(4, x0 - 60):x0 + 18]
                     hasil.append(b)
         return kiri + kanan
 
-    def _sel(self, beda, jingga, hijau, mulai):
+    def _sel(self, beda, jingga, hijau, merah, mulai):
         """Satu barang di kertas dua kolom. `mulai`: sesudah kolom ini pasti bukan ikon lagi."""
         lengkap = hijau[:, mulai:].sum() > 40
         m = hijau if lengkap else jingga
         k = [(x + mulai, y, *p.shape) for x, y, p in potongan(m[:, mulai:]) if p.sum() >= 12 and p.shape[0] >= 9]
-        jumlah, bukan = None, np.zeros_like(jingga)
+        jumlah, habis, bukan = None, False, np.zeros_like(jingga)
         if k:
             # Angkanya satu baris: ambil yang setinggi dan sederet dengan potongan paling kanan bawah.
             a = max(k, key=lambda q: (q[0] + q[3] if lengkap else q[0]))
@@ -262,6 +265,7 @@ class Pembaca:
             x0, x1 = min(q[0] for q in k), max(q[0] + q[3] for q in k)
             y0, y1 = min(q[1] for q in k), max(q[1] + q[2] for q in k)
             jumlah = self.baca_jumlah(beda[max(0, y0 - 1):y1 + 1, max(0, x0 - 1):x1 + 1] > 150, lengkap)
+            habis = jumlah is None and not lengkap and merah[y0:y1, x0:x1].sum() > 250
             bukan[max(0, y0 - 3):y1 + 3, max(0, x0 - 4):x1 + 4] = True
         tulis = (beda > 220) & ~bukan & ~hijau
         if tulis[:, mulai:].sum() < 40:
@@ -270,7 +274,7 @@ class Pembaca:
         nama, skor, selisih, x = self._nama_sel(tulis, mulai)
         baik = nama and skor >= COCOK_NAMA and selisih >= 0.04
         return {"nama": nama if baik else None, "gambar": kotak(tulis[:, x if baik else mulai:]), "jumlah": jumlah,
-                "lengkap": bool(lengkap)}
+                "lengkap": bool(lengkap), **({"habis": True} if habis else {})}
 
     def _nama_sel(self, tulis, mulai):
         """(nama, skor, selisih, potong kiri). Kertasnya diam, jadi sel yang sama tidak dihitung dua kali."""
@@ -291,7 +295,7 @@ class Pembaca:
         self._ingat_sel[kunci] = terbaik
         return terbaik
 
-    def _satu_kolom(self, beda, hijau):
+    def _satu_kolom(self, beda, hijau, merah=None):
         lebar = beda.shape[1]
         mulai = self._awal_nama(beda)
         kolom = beda[:, lebar - LEBAR_JUMLAH:lebar - 7] > 150
@@ -322,6 +326,9 @@ class Pembaca:
                     x0 = min(x0, np.where(h.sum(0) > 1)[0][0])
                 tengah.append((c, mulai + max(1, x0 - 4)))
                 hasil.append({"nama": None, "gambar": None, "jumlah": jumlah, "lengkap": bool(lengkap)})
+                if jumlah is None and not lengkap and merah is not None and \
+                        (merah[y:y2, mulai:lebar - 7] & tinta).sum() > 250:
+                    hasil[-1]["habis"] = True       # tertulis HABIS: stoknya kosong, bukan angka yang kabur
             y = y2
         for i, (c, kanan) in enumerate(tengah):
             # Nama bisa dua baris ("Garam / Segitiga Emas"): ambil sampai batas baris tetangga.

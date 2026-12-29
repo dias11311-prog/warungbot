@@ -40,7 +40,7 @@ class Bawaan:
                 elif jenis == "kecil":      # huruf stok dan promo di Belanja Online
                     self.kecil.append(({"%": "/", "persen": "%"}.get(nama, nama), *a.shape, a))
                 elif jenis == "sapa":
-                    setattr(self, "sapa_" + nama if nama in ("baru", "bantu") else "sapa", a > 127)
+                    setattr(self, "sapa_" + nama if nama in ("baru", "bantu", "mar") else "sapa", a > 127)
                 elif jenis == "judul":
                     n, x, y = nama.split(",")
                     self.judul_[n] = (int(x), int(y), a)

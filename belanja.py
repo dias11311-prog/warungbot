@@ -47,6 +47,7 @@ class Belanja:
         self.ragu = False               # ada jumlah di keranjang yang tidak terbaca
         self.kurang = True              # masih ada barang di bawah target sesudah keranjang diisi
         self.gagal = 0                  # belanja gagal beruntun
+        self.terbuka = self.miskin = False      # HP-nya sempat terbuka; uangnya tidak cukup
         self.sudah = {}                 # titik rak -> kapan dipesan (menunggu kurir)
         self.tipis = []
         self.tunda_buka = 0.0           # jangan tekan "Buka Warung" sebelum waktu ini
@@ -205,6 +206,8 @@ class Belanja:
             a = self.m._frame()
             if a is not None and syarat(a):
                 return a
+            if a is not None and self.m.modul[0].menunggu(a):
+                return None
         return None
 
     def _ketuk(self, x, y):
@@ -322,6 +325,8 @@ class Belanja:
                 return
             if m.pembaca.pesanan(a) is not None or m.bawaan.cari_judul(a, "baru keluar warung", 10, 30):
                 return
+            if m.modul[0].menunggu(a):
+                return
             t = m.bawaan.tombol(a, ["Lanjut"])
             if m.bawaan.ada_judul(a, "bayar?"):
                 self._ketuk(767, 642)                   # Batal, letaknya sama di tampilan lama dan baru
@@ -335,14 +340,14 @@ class Belanja:
         """dialog: titik tombol "Belanja di HP" kalau dipanggil dari popup stok belum cukup."""
         m = self.m
         m.status = "restock"
-        berhasil, mulai = False, m.jam.time()
+        berhasil, mulai, self.terbuka, self.miskin = False, m.jam.time(), False, False
         try:
             berhasil = self._belanja(dialog)
         finally:
             kini = m.jam.time()
-            # Gagal bisa karena pembeli datang atau layar telat: coba lagi sebentar, makin sering gagal makin jarang.
+            # Gagal biasanya karena popup atau layar telat: segera dicoba lagi. Stok habis lebih mahal daripada mencoba.
             self.gagal = 0 if berhasil else self.gagal + 1
-            self.lagi = kini + (30 if berhasil else min(300, 20 * 2 ** self.gagal))
+            self.lagi = kini + (30 if berhasil else 180 if self.miskin else min(90, 8 * 2 ** min(self.gagal, 5)))
             if berhasil:
                 self.sudah.update({t: kini for t in self.tipis})
             self._tutup()
@@ -380,8 +385,9 @@ class Belanja:
             m.hp.ketuk(*dialog)
             return self._tunggu(lambda a: b.ada_judul(a, "belanja")) is not None
         a = m._frame()
-        if a is None or m.pembaca.pesanan(a) != []:
-            return False                                # keburu ada pembeli
+        p = m.pembaca.pesanan(a) if a is not None else None
+        if p is None or p and not m.saat_ramai:
+            return False
         p = self._cari_stok(a)
         if p is None:
             m.catat("tombol STOK tidak ketemu, restock dilewati", True)
@@ -418,7 +424,8 @@ class Belanja:
 
     def _belanja(self, dialog=None):
         m, b = self.m, self.m.bawaan
-        if not self._buka_hp(dialog):
+        self.terbuka = self._buka_hp(dialog)
+        if not self.terbuka:
             return False
         m.jam.sleep(0.4)
         a = m._frame()
@@ -435,6 +442,7 @@ class Belanja:
             m.catat("belum perlu belanja: yang menipis sudah dikirim")
             return True
         if not jumlah:
+            self.miskin = True
             m.catat("restock batal: uang belum cukup atau tidak ada yang perlu dibeli", True)
             return False
         self._ketuk(1585, 735)                          # Checkout
@@ -495,11 +503,11 @@ class Harga:
     Label harga di rak hijau = lebih murah, oranye = lebih mahal dari pasaran. Koordinat layar asli.
     """
     IKON_HP, APLIKASI, TUTUP = (182, 960), (1260, 498), (1370, 997)
-    LAMA = 40                               # paling lama membuka HP; sisanya dilanjutkan di sepi berikutnya
+    LAMA = 150                              # paling lama membuka HP. Jam game berhenti selama HP terbuka.
 
     def __init__(self, mesin):
         self.m = mesin
-        self.lagi, self.gagal = 0.0, 0
+        self.lagi, self.gagal, self.terbuka, self.kabur = 0.0, 0, False, 0
 
     def salah(self, a):
         """Banyaknya barang di rak yang label harganya hijau atau oranye."""
@@ -649,8 +657,10 @@ class Harga:
 
     def _buka(self):
         m, tunggu = self.m, self.m.belanja._tunggu
-        m.hp.ketuk(*self.IKON_HP)
-        a = tunggu(self._hp_terbuka, 4)
+        a = m._frame()
+        if a is None or not self._hp_terbuka(a):
+            m.hp.ketuk(*self.IKON_HP)
+            a = tunggu(self._hp_terbuka, 4)
         if a is None:
             return False
         if self._di_harga(a):
@@ -659,15 +669,18 @@ class Harga:
         m.hp.ketuk(*self.APLIKASI)
         return tunggu(self._di_harga, 4) is not None
 
-    def kerja(self, jumlah):
+    def kerja(self, jumlah=None):
+        """jumlah: banyaknya label rak yang salah. None: dipanggil dari keluhan pembeli, semua barang diperiksa."""
         m, mulai, pas = self.m, self.m.jam.time(), 0
         m.status = "menyamakan harga jual"
-        m.catat(f"{jumlah} harga tidak sama dengan pasaran, buka Harga Jual")
-        terbuka = False
+        m.catat(f"{jumlah or 'ada'} harga tidak sama dengan pasaran, buka Harga Jual")
+        self.terbuka = terbuka = False
         try:
-            terbuka = self._buka()
+            if jumlah is None:              # tombol di popup keluhan bisa langsung membuka HP-nya
+                m.belanja._tunggu(self._hp_terbuka, 2.5)
+            self.terbuka = terbuka = self._buka()
             if terbuka:
-                pas = self._semua(jumlah, mulai + self.LAMA)
+                pas = self._semua(jumlah or 999, mulai + self.LAMA)
         finally:
             for _ in range(5):
                 a = m._frame()
@@ -675,24 +688,38 @@ class Harga:
                     break
                 m.hp.ketuk(*self.TUTUP)
                 m.jam.sleep(0.7)
-            self.gagal = 0 if pas else self.gagal + 1
-            self.lagi = m.jam.time() + (20 if pas else min(900, 60 * 2 ** self.gagal))
-            if not pas:
+            beres = pas or jumlah is None and terbuka
+            self.gagal = 0 if beres else self.gagal + 1
+            # Yang masih kelewat langsung dicari lagi: labelnya di rak tetap hijau atau oranye.
+            self.lagi = m.jam.time() + (3 if beres else min(300, 10 * 2 ** min(self.gagal, 5)))
+            if not beres:
                 m.catat("harga jual belum bisa disamakan" if terbuka else "aplikasi Harga Jual tidak terbuka")
 
     def _semua(self, jumlah, batas):
-        m, pas = self.m, 0
+        """Dua putaran. Yang kedua gulungannya digeser setengah: baris yang tadi terpotong jadi utuh."""
+        pas = self._sekali(jumlah, batas, False)
+        if pas < jumlah and (jumlah < 999 or self.kabur) and self.m.jalan and self.m.jam.time() < batas:
+            pas += self._sekali(jumlah - pas, batas, True)
+        return pas
+
+    def _sekali(self, jumlah, batas, tengah):
+        m, pas, self.kabur = self.m, 0, 0
         a = m._frame()
         for _ in range(8):                  # daftar mulai dari paling atas
             b = self._gulung(a, -1) if a is not None else None
             if b is None:
                 break
             a = b
+        if tengah:
+            m.hp.seret(1090, 760, 1090, 610, 500)
+            m.jam.sleep(0.5)
         for _ in range(16):
             coba = {}
             while m.jalan and m.jam.time() < batas:
-                b = next((b for b in self._baris_diam() if b["harga"] != b["acuan"] and coba.get(b["acuan"], 0) < 4), None)
+                kini = self._baris_diam()
+                b = next((b for b in kini if b["harga"] != b["acuan"] and coba.get(b["acuan"], 0) < 4), None)
                 if b is None:
+                    self.kabur += sum(b["harga"] is None for b in kini)
                     break
                 coba[b["acuan"]] = coba.get(b["acuan"], 0) + 1
                 pas += self._samakan(b)

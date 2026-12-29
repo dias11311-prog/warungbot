@@ -49,11 +49,13 @@ class Pilih(Lomba):
     judul = ("nasi kotak", "sembako")
     BARIS = (408, 560, 712, 864)
     KANAN = 1930                            # batas kanan tulisan di tombol
+    PETAK = [(520, 710, 630, 1100), (370, 900, 1470, 1940)]     # bagian layar yang dibaca: kartu dan pilihannya
 
     def __init__(self, mesin):
         super().__init__(mesin)
         self.akhir, self.kapan = None, 0.0
         self.ragu = None                    # (tanda soal, sejak) selagi jawabannya belum yakin
+        self.nilai, self.meleset, self.kilat, self.pergi = None, 0, None, False
 
     def soal(self, a):
         """Masker tulisan di kartu kiri, None kalau kartunya belum berhenti."""
@@ -71,59 +73,99 @@ class Pilih(Lomba):
         return kotak(coklat[:, 155:] if x[-1] + 640 > 1050 else coklat)
 
     def baca(self, a):
-        """(baris yang paling cocok, tanda soal, yakin) atau None kalau kartunya belum berhenti."""
+        """(baris yang paling cocok, [soal, 4 pilihan], yakin) atau None kalau kartunya belum berhenti."""
         k = self.soal(a)
         if k is None:
             return None
         nilai, tulisan = [], []
         for i, y in enumerate(self.BARIS):
-            l = kotak(iris(a, 1480, y - 27, self.KANAN, y + 27).max(2) < 125)
+            r = iris(a, 1480, y - 27, self.KANAN, y + 27)
+            # Tulisannya biru tua. Tepi "+1" hijau dan "-1" merah yang melayang di atasnya jangan ikut.
+            l = kotak((r.max(2) < 125) & (r[..., 2] >= r[..., 1]) & (r[..., 2] >= r[..., 0]))
             if l is None:
                 return None
             w = max(6, round(24 * k.shape[1] / k.shape[0]))
-            l24 = ubah_ukuran(l, 24, w)
-            tulisan.append(l24)
+            tulisan.append(ubah_ukuran(l, 24, 60))
             beda = abs(np.log(k.shape[1] * l.shape[0] / k.shape[0] / l.shape[1]))
-            nilai.append((mirip(ubah_ukuran(k, 24, w), l24) - beda, i))
+            nilai.append((mirip(ubah_ukuran(k, 24, w), ubah_ukuran(l, 24, w)) - beda, i))
         nilai.sort(reverse=True)
-        return nilai[0][1], np.concatenate([ubah_ukuran(k, 24, 60).ravel()] + [ubah_ukuran(t, 24, 60).ravel() for t in tulisan]), \
-            nilai[0][0] >= 0.55 and nilai[0][0] - nilai[1][0] >= 0.15
+        return nilai[0][1], [ubah_ukuran(k, 24, 60)] + tulisan, nilai[0][0] >= 0.55 and nilai[0][0] - nilai[1][0] >= 0.15
+
+    @staticmethod
+    def sama(p, q):
+        """Soal dan urutan pilihannya sama. Satu pilihan boleh beda: bisa tertutup "+1" yang melayang."""
+        return mirip(p[0], q[0]) > 0.9 and sum(mirip(x, y) > 0.85 for x, y in zip(p[1:], q[1:])) >= 3
 
     def berganti(self, a):
-        """True kalau pasti sudah soal baru walaupun tulisannya sama."""
-        return False
+        """True kalau pasti sudah soal baru walaupun tulisannya sama: angkanya naik.
+
+        Cuma kalau naik: selagi beranimasi angkanya bisa salah terbaca, dan salah klik mengurangi nilai.
+        """
+        s = self.skor(a)
+        return s is not None and self.nilai is not None and 0 < s[0] - self.nilai[0] <= 2
 
     def kerja(self, a):
+        """Memutar sendiri sampai selesai: waktunya mepet untuk 2x target."""
         m = self.m
         m.status = "kerja sampingan: " + next((j for j in self.judul if m.bawaan.ada_judul(a, j)), "")
-        if self.cukup(a):
-            return
-        h = self.baca(a)
+        try:
+            while not self.cukup(a):
+                self._jawab(a)
+                a = m._frame(self.PETAK, kembar=True)
+                if not m.jalan or a is None or not self.kenal(a) or m._dimatikan(self, a):
+                    break
+                m.terakhir = a
+        finally:
+            m.hp.layar_selesai()
+
+    def _jawab(self, a):
+        m, h = self.m, self.baca(a)
         if h is None:
-            m.jam.sleep(0.02)
+            self.pergi = True               # kartu lama sudah bergerak
+            m.jam.sleep(0.01)
             return
         kini = m.jam.time()
         # Soal yang sama masih terlihat sesaat setelah diketuk: jangan ketuk dua kali.
-        if self.akhir is not None and kini - self.kapan < 1.0 and mirip(self.akhir, h[1]) > 0.93 and not self.berganti(a):
-            m.jam.sleep(0.02)
+        ulang = self.akhir is not None and self.sama(self.akhir, h[1]) and not self.berganti(a)
+        # Tulisan yang berubah tanpa kartunya bergerak biasanya cuma tertutup koin yang melayang.
+        kabur = not ulang and not self.pergi and kini - self.kapan < 0.4 and not self.berganti(a)
+        if ulang and kini - self.kapan < 0.8 or kabur:
+            m.jam.sleep(0.01)
             return
         if not h[2]:
             # Tulisannya kurang jelas: baca lagi sebentar, lalu pilih yang paling mirip daripada diam.
-            if self.ragu is None or mirip(self.ragu[0], h[1]) < 0.93:
+            if self.ragu is None or not self.sama(self.ragu[0], h[1]):
                 self.ragu = (h[1], kini)
-            if kini - self.ragu[1] < 1.2:
-                m.jam.sleep(0.05)
+            if kini - self.ragu[1] < 0.6:
+                m.jam.sleep(0.02)
                 return
             m.catat("tulisannya kurang jelas, dipilih yang paling mirip")
         self.ragu, self.nilai = None, self.skor(a)
-        m.hp.ketuk(1720, self.BARIS[h[0]])
-        self.akhir, self.kapan = h[1], m.jam.time()
+        self._ketuk(1720, self.BARIS[h[0]], ulang)
+        self.akhir, self.kapan, self.pergi = h[1], m.jam.time(), False
+
+    def _ketuk(self, x, y, ulang):
+        """Lewat alat sentuh langsung, jauh lebih cepat dari `input`. Kalau tidak mempan, kembali ke cara biasa."""
+        hp = self.m.hp
+        self.meleset = self.meleset + 1 if ulang else 0
+        if self.meleset >= 2:
+            self.kilat = False
+        if self.kilat is None:
+            self.kilat = hp.siap_jari() != "input"
+        if ulang or not self.kilat:
+            hp.ketuk(x, y)
+            return
+        x, y = hp._t(x, y)
+        hp.jari_turun(0, x, y)
+        self.m.jam.sleep(0.06)
+        hp.jari_naik(0, x, y)
 
 
 class Antar(Pilih):
     """Antar Pesanan Kang Asep: nama di label kresek, klik rumah yang namanya sama."""
     judul = ("antar",)
     KANAN = 1812                            # sesudah ini foto orangnya
+    PETAK = [(340, 540, 550, 1110), (370, 900, 1470, 1830)]
 
     def soal(self, a):
         naik = 80 if self.m.hp.baru else 0      # di tampilan baru kresek dan labelnya lebih tinggi
@@ -134,11 +176,6 @@ class Antar(Pilih):
             return None
         r = iris(a, 650, 478 - naik, 1000, 524 - naik)        # di bawah tulisan "UNTUK:"
         return kotak((r[..., 0] < 195) & (r[..., 2] < 90))
-
-    def berganti(self, a):
-        s = self.skor(a)
-        # Cuma kalau naik: selagi beranimasi angkanya bisa salah terbaca, dan salah klik mengurangi nilai.
-        return s is not None and self.nilai is not None and 0 < s[0] - self.nilai[0] <= 2
 
 
 class Gosok(Lomba):
