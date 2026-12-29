@@ -47,7 +47,9 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
 - Restock begitu ada satu lingkaran stok merah: SEMUA barang diisi sampai TOTAL stoknya 15, jadi yang dibeli
   cuma kekurangannya (stok 8 beli 7). Promo 15% ke atas sampai total 20.
   Daftar belanja selalu digulung ke paling atas, sebelum mengisi keranjang dan sebelum checkout.
-  Barang yang sedang diantar kurir tidak dibeli lagi (paling lama `restock_tunggu_kurir` detik); barang merah lain tetap dibeli.
+  Tiap baris dicentang menurut letak bilah gulung, jadi tidak ada barang yang terlewat. Ketukannya langsung ke layar
+  sentuh (sekitar 10 kali sedetik); kalau tidak sampai ke game, bot kembali ke cara biasa.
+  Selama kurirnya di jalan bot tidak belanja lagi (paling lama `restock_tunggu_kurir` detik), supaya tidak bolak-balik cuma menambah satu-dua.
   Tidak ada batas berapa kali restock sehari. Kalau gagal, dicoba lagi belasan detik kemudian, paling lama 90 detik (uang kurang: 3 menit).
   Tidak menunggu sepi: jam game berhenti selama HP terbuka, jadi belanja juga jalan selagi ada pembeli.
   Pesanan yang tertulis HABIS dilengkapi begitu kurir datang.

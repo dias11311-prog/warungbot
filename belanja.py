@@ -14,6 +14,8 @@ KARTU_X = (351, 675, 1000, 1323)
 ONGKIR = 10000
 TIAP = 5                         # tombol +5
 KURANG, TAMBAH, TAMBAH5 = 36, 216, 277   # jarak tombol dari tepi kiri kartu
+# Daftar barang, piksel layar 2400x1080: tombol baris pertama, jarak antarbaris, bilah gulung saat paling atas.
+BARIS0, JARAK, BILAH0 = 440, 265.6, 271
 
 
 def rencana(kartu, anggaran, cfg):
@@ -48,8 +50,8 @@ class Belanja:
         self.kurang = True              # masih ada barang di bawah target sesudah keranjang diisi
         self.gagal = 0                  # belanja gagal beruntun
         self.terbuka = self.miskin = False      # HP-nya sempat terbuka; uangnya tidak cukup
-        self.sudah = {}                 # titik rak -> kapan dipesan (menunggu kurir)
-        self.tipis = []
+        self.kirim = self.kotak = 0.0   # kapan pesanan dibayar; kapan kotak "Menunggu barang dikirim kurir" terakhir terlihat
+        self.kilat, self.mogok, self.tempo, self.buram = None, 0, 0.05, 0      # sentuhan langsung; lama satu ketukan
         self.tunda_buka = 0.0           # jangan tekan "Buka Warung" sebelum waktu ini
 
     # ---------- baca ----------
@@ -122,14 +124,27 @@ class Belanja:
             for _, _, k in huruf:
                 if k.shape[0] >= tinggi * 0.45:
                     c, n, _ = P._paling_mirip(k, daftar, 0.45)
-                    s += c if c and n >= 0.5 else "?"
-                    nilai.append(n)
+                    if n < 0.5 and tinggi < k.shape[1] < tinggi * 1.6:     # "1/" menempel jadi satu
+                        c, n = self._belah(k, daftar)
+                    s += c if c and n >= 0.5 else "?" * len(c or "?")
+                    nilai += [n] * len(c or "?")
             c = re.search(pola, s)
             if c:
                 n = float(np.mean(nilai[c.start():c.end()]))
                 if n > terbaik[0]:
                     terbaik = (n, c)
         return terbaik[1]
+
+    def _belah(self, k, daftar):
+        """Dua huruf yang menempel -> (teksnya, kemiripan yang paling jelek dari keduanya)."""
+        P, terbaik = self.m.bawaan.pembaca, ("??", 0.0)
+        for x in range(4, k.shape[1] - 3):
+            for miring in (0, 3):               # garis miring condong ke kanan: potongannya ikut condong
+                kolom = np.arange(k.shape[1]) + miring * (np.arange(k.shape[0])[:, None] / k.shape[0] - 0.5)
+                kiri, kanan = (P._paling_mirip(q, daftar, 0.45) for q in (k & (kolom < x), k & (kolom >= x)))
+                if kiri[0] and kanan[0]:
+                    terbaik = max(terbaik, (kiri[0] + kanan[0], min(kiri[1], kanan[1])), key=lambda q: q[1])
+        return terbaik
 
     def _stok(self, r):
         """(cocokan stok/maks, jumlah yang sedang dikirim) dari tulisan "Stok 11/100 (+5 dikirim)"."""
@@ -159,50 +174,78 @@ class Belanja:
             return 20
         return 15 if nilai(112, 123, "5") > max(nilai(112, 123, "0"), 0.3) else 10
 
-    def kartu(self, a):
-        b, hasil = self.m.bawaan, []
+    def tombol_kartu(self, a):
+        """[(x kartu, y atas tombol +/+5 dalam piksel layar)] yang tombolnya menyala dan tulisannya tidak terpotong."""
+        hasil = []
         for x in KARTU_X:
-            kol = a[:830, round((x + 254) * 1.2)].astype(np.int16)
-            ys = np.where((kol[:, 0] > 240) & (np.abs(kol[:, 1] - 208) < 14) & (kol[:, 2] < 100))[0]
+            r = a[:830, round((x + 194) * 1.2):round((x + 300) * 1.2)].astype(np.int16)
+            # Seluruh lebar kedua tombol, bukan satu kolom: satu kolom gampang meleset sepiksel lalu barangnya kelewat.
+            ys = np.flatnonzero(((r[..., 0] > 225) & (np.abs(r[..., 1] - 205) < 28) & (r[..., 2] < 125)).mean(1) > 0.4)
             ys = ys[ys > 255]
-            if not len(ys):
-                continue
-            for q in np.split(ys, np.where(np.diff(ys) > 3)[0] + 1):
-                y0, y1 = q[0] / 1.2, q[-1] / 1.2
-                if y1 - y0 < 44 or y0 < 280:
-                    continue
-                s, dikirim = self._stok(potong(a, x + 126, y0 - 30, x + 310, y0 - 3).max(2))
-                garis = potong(a, x + 92, y0 - 53, x + 310, y0 - 30)
-                diskon = self._promo(garis)
-                naik = 24 if diskon else 0
-                # Di tampilan baru baris promonya selalu disediakan, jadi harganya 30 piksel lebih atas.
-                harga = next((h for h in (b.rupiah(potong(a, x + 92, y0 - 53 - n, x + 310, y0 - 30 - n).max(2) > 150,
-                                                   "nunito") for n in (naik, 30)) if h), None)
-                qty = b.angka(potong(a, x + 95, y0 + 12, x + 155, y1 - 12).max(2) > 110, "nunito")
-                if s and harga and qty.isdigit():
-                    hasil.append({"x": x, "y": (y0 + y1) / 2, "stok": int(s[1]) + dikirim, "asli": int(s[1]), "maks": int(s[2]),
-                                  "harga": harga, "diskon": diskon, "qty": int(qty)})
+            for q in np.split(ys, np.flatnonzero(np.diff(ys) > 12) + 1) if len(ys) else []:
+                if q[-1] - q[0] >= 44 and q[0] >= 362:
+                    hasil.append((x, int(q[0])))
+        return hasil
+
+    def kartu(self, a, titik=None):
+        """Isi tiap kartu yang terlihat. Yang tulisannya tidak terbaca dihitung di `self.buram`."""
+        b, hasil, self.buram = self.m.bawaan, [], 0
+        for x, atas in self.tombol_kartu(a) if titik is None else titik:
+            y0 = atas / 1.2 + 4
+            s, dikirim = self._stok(potong(a, x + 126, y0 - 30, x + 310, y0 - 3).max(2))
+            diskon = self._promo(potong(a, x + 92, y0 - 53, x + 310, y0 - 30))
+            # Di tampilan baru baris promonya selalu disediakan, jadi harganya 30 piksel lebih atas.
+            harga = next((h for h in (b.rupiah(potong(a, x + 92, y0 - 53 - n, x + 310, y0 - 30 - n).max(2) > 150,
+                                               "nunito") for n in (24 if diskon else 0, 30)) if h), None)
+            k = {"x": x, "y": y0 + 23, "harga": harga, "diskon": diskon}
+            k["qty"] = self._qty(a, k)
+            if s and harga and k["qty"] is not None:
+                hasil.append({**k, "stok": int(s[1]) + dikirim, "asli": int(s[1]), "maks": int(s[2])})
+            else:
+                self.buram += 1
         return sorted(hasil, key=lambda k: (round(k["y"] / 60), k["x"]))
+
+    def _qty(self, a, k):
+        """Jumlah di keranjang sebuah kartu, None kalau tidak terbaca."""
+        s = self.m.bawaan.angka(potong(a, k["x"] + 95, k["y"] - 11, k["x"] + 155, k["y"] + 11).max(2) > 110, "nunito")
+        return int(s) if s.isdigit() else None
+
+    def bilah(self, a):
+        """(atas, panjang) bilah gulung di kanan daftar, atau None."""
+        t = a[262:832, 1969:1977].astype(np.int16).mean(2).min(1) > 95
+        tepi = np.flatnonzero(np.diff(np.concatenate(([0], t, [0]))))
+        if not len(tepi):
+            return None
+        y0, y1 = max(zip(tepi[::2], tepi[1::2]), key=lambda q: q[1] - q[0])
+        return (int(y0) + 262, int(y1 - y0)) if 40 < y1 - y0 < 500 else None
 
     # ---------- langkah ----------
     def perlu(self, a):
         if not self.m.cfg["restock"] or self.m.jam.time() < self.lagi:
             return False
-        kini = self.m.jam.time()
-        self.sudah = {k: t for k, t in self.sudah.items() if kini - t < self.m.cfg["restock_tunggu_kurir"]}
-        tipis = self.menipis(a)
-        self.sudah = {k: t for k, t in self.sudah.items() if k in tipis}
-        self.tipis = tipis
-        # Kiriman di jalan belum masuk angka stok: belanja lagi sekarang berarti beli dobel.
-        # Barang merah yang belum ikut kiriman itu tetap dibeli; yang sedang dikirim terbaca di daftar belanja.
-        return any(t not in self.sudah for t in tipis)
+        # Tiap belanja mengisi semua barang, jadi yang menipis selagi kurir di jalan pun sudah ikut dikirim.
+        return not self.menunggu_kurir(a) and bool(self.menipis(a))
+
+    def menunggu_kurir(self, a=None):
+        """True selama belanjaan terakhir belum sampai. a None: hanya dari waktunya, layarnya sedang tertutup popup."""
+        m, kini = self.m, self.m.jam.time()
+        if a is not None:
+            if m.bawaan.cari_judul(a, "menunggu kurir", 6, 10):
+                self.kotak, self.kirim = kini, self.kirim or kini
+                return True
+            # Kurirnya sampai: muncul kotak "Stok masuk", atau kotak menunggunya sudah hilang.
+            if m._kotak_stok(a) or self.kotak >= self.kirim > 0 and kini - self.kotak > 4:
+                self.kirim = 0.0
+        if self.kirim and kini - self.kirim > m.cfg["restock_tunggu_kurir"]:
+            self.kirim = 0.0
+        return self.kirim > 0
 
     def _tunggu(self, syarat, detik=5):
         """Frame pertama yang memenuhi syarat(frame), atau None."""
         batas = self.m.jam.time() + detik
         a = None
         while self.m.jalan and self.m.jam.time() < batas:
-            self.m.jam.sleep(0.25)
+            self.m.jam.sleep(0.08)
             a = self.m._frame()
             if a is not None and syarat(a):
                 return a
@@ -210,110 +253,188 @@ class Belanja:
                 return None
         return None
 
+    # Sentuhan langsung sekitar sepuluh kali sedetik; `input` harus menyalakan program Java untuk tiap ketukan.
+    def _siapkan_jari(self):
+        self.kilat = self.mogok < 3 and self.m.hp.siap_jari() in ("langsung", "terbalik")
+
+    def cara_biasa(self):
+        """Sentuhan langsung tidak sampai ke game. Tiga kali begitu: tidak dicoba lagi sampai bot dinyalakan ulang."""
+        self.mogok += bool(self.kilat)
+        self.kilat = False
+
+    def ketuk_banyak(self, titik):
+        """Ketuk sederet titik (piksel layar) secepat yang masih diterima game."""
+        hp, jam = self.m.hp, self.m.jam
+        if not self.kilat:
+            for i in range(0, len(titik), 12):
+                hp.ketuk_banyak(titik[i:i + 12], 0.05)
+            return
+        for x, y in titik:
+            hp.jari_turun(0, x, y)
+            jam.sleep(self.tempo)
+            hp.jari_naik(0)
+            jam.sleep(self.tempo * 0.8)
+
     def _ketuk(self, x, y):
-        self.m.hp.ketuk(x * 1.2, y * 1.2)
+        self.ketuk_banyak([(x * 1.2, y * 1.2)])
 
-    def _gulung(self, a, arah, cepat=False):
-        """Geser daftar barang: 1 = ke bawah, -1 = ke atas. Frame barunya, atau None kalau sudah mentok."""
-        if cepat:
-            self.m.hp.seret(1200, 400, 1200, 800, 250)
-        else:
-            # Kurang dari tinggi daerah yang terbaca, supaya tidak ada baris yang terlompati.
-            y = (740, 440) if arah > 0 else (440, 740)
-            self.m.hp.seret(1200, y[0], 1200, y[1], 700)
-        self.m.jam.sleep(0.25 if cepat else 0.6)
-        r = lambda f: f[330:830:9, 420:1980:9].astype(np.int16)
-        b = self.m._frame()
-        for _ in range(6):                              # tunggu gulungannya benar-benar berhenti
-            c = self.m._frame()
-            if b is None or c is None:
-                return None
-            diam = np.abs(r(b) - r(c)).mean() < 1
-            b = c
-            if diam:
-                break
-        return None if np.abs(r(b) - r(a)).mean() < 2 else b
+    def _seret(self, dy, lempar=False):
+        """Geser isi daftar `dy` piksel ke atas (negatif: ke bawah). Tanpa dilempar, berhenti tepat di bawah jari."""
+        hp, jam = self.m.hp, self.m.jam
+        y0 = 790 if dy > 0 else 300
+        y1 = min(1000, max(130, y0 - dy))
+        if not self.kilat:
+            hp.seret(1190, y0, 1190, y1, 180 if lempar else 600)
+            return
+        n = 5 if lempar else 14
+        hp.jari_turun(0, 1190, y0)
+        for i in range(1, n + 1):
+            jam.sleep(0.012)
+            t = i / n
+            hp.jari_geser(0, 1190, y0 + (y1 - y0) * (t if lempar else 1 - (1 - t) ** 2))
+        if not lempar:
+            jam.sleep(0.1)                              # jarinya diam dulu supaya daftarnya tidak meluncur
+        hp.jari_naik(0)
 
-    def _ke_atas(self, a):
-        """Game mengingat posisi daftar terakhir, padahal barang yang menipis ada di paling atas."""
-        for _ in range(14):
-            b = self._gulung(a, -1, True)
+    def _diam(self):
+        """Frame sesudah daftarnya berhenti bergerak, atau None."""
+        r = lambda f: f[270:820:7, 420:1980:9].astype(np.int16)
+        a = None
+        for _ in range(9):
+            b = self.m._frame()
             if b is None:
-                break
+                return None
+            if a is not None and np.abs(r(a) - r(b)).mean() < 1:
+                return b
             a = b
         return a
 
-    def _baca_qty(self, kartu, berubah):
-        """Isi "qty" dari layar sesudah angkanya diam. True kalau semua kartu terbaca.
-
-        berubah: kartu yang barusan diketuk. Layar sering telat: selama angkanya masih angka lama,
-        mengoreksi berarti menambah dobel.
-        """
-        m, lama = self.m, [k["qty"] for k in kartu]
-        batas, akhir, kini = m.jam.time() + 3.0, None, None
-        while m.jalan and m.jam.time() < batas:
-            m.jam.sleep(0.3)
-            a = m._frame()
-            layar = self.kartu(a) if a is not None else []
-            kini = [next((q["qty"] for q in layar if q["x"] == k["x"] and abs(q["y"] - k["y"]) < 8), None) for k in kartu]
-            sampai = all(kini[i] is not None and (k not in berubah or kini[i] != lama[i]) for i, k in enumerate(kartu))
-            if kini == akhir and (sampai and all(kini[kartu.index(k)] == k["mau"] for k in berubah) or
-                                  m.jam.time() > batas - 1.2):
+    def _ke_atas(self, a):
+        """Game mengingat posisi daftar terakhir, padahal barang yang menipis ada di paling atas."""
+        r = lambda f: f[330:830:9, 420:1980:9].astype(np.int16)
+        for _ in range(8):
+            t = self.bilah(a)
+            if t and t[0] <= BILAH0 + 3:
                 break
-            akhir = kini
-        for k, q in zip(kartu, kini or []):
-            if q is not None:
-                k["qty"] = q
-        return bool(kini) and None not in kini
+            for _ in range(3):
+                self._seret(-600, True)
+                self.m.jam.sleep(0.04)
+            b = self._diam()
+            if b is None:
+                break
+            sama = np.abs(r(b) - r(a)).mean() < 2
+            a = b
+            if sama and not t:
+                break
+        return a
 
-    def _isi_halaman(self, a, anggaran):
-        """Lengkapi barang yang sedang terlihat. (jumlah yang ditambah, sisa anggaran, kartu)"""
-        kartu = self.kartu(a)
-        if not kartu:
-            return 0, anggaran, kartu
-        awal = [k["qty"] for k in kartu]
-        rencana(kartu, anggaran, self.m.cfg)
+    def _isi_halaman(self, a, kartu, anggaran):
+        """Lengkapi kartu-kartu ini. (jumlah yang ditambah, sisa anggaran)"""
+        m, awal = self.m, [k["qty"] for k in kartu]
+        rencana(kartu, anggaran, m.cfg)
         for k in kartu:
             k["mau"] = k["qty"] + k["beli"]
         for _ in range(5):
             # Dua kali diketuk angkanya tetap: jangan diteruskan, bisa jadi cuma angkanya yang salah baca.
             beda = [k for k in kartu if k["qty"] != k["mau"] and k.get("diam", 0) < 2]
-            if not beda or not self.m.jalan:
+            if not beda or not m.jalan:
                 break
-            lama = [k["qty"] for k in beda]
-            self.diketuk += sum(k["mau"] - k["qty"] for k in beda)
+            lama, titik = [k["qty"] for k in beda], []
             for k in beda:
                 n = k["mau"] - k["qty"]
+                self.diketuk += n
                 tombol = [TAMBAH5] * (n // TIAP) + [TAMBAH] * (n % TIAP) if n > 0 else [KURANG] * -n
-                for dx in tombol:
-                    self._ketuk(k["x"] + dx, k["y"])
-                    self.m.jam.sleep(0.12)
-            jelas = self._baca_qty(kartu, beda)
+                titik += [((k["x"] + dx) * 1.2, k["y"] * 1.2) for dx in tombol]
+            self.ketuk_banyak(titik)
+            jelas = self._tunggu_qty(beda, lama)
             for k, q in zip(beda, lama):
                 k["diam"] = k.get("diam", 0) + 1 if k["qty"] == q else 0
             self.ragu |= not jelas
+            if self.kilat and any(k["qty"] != k["mau"] for k in beda):
+                if all(k["qty"] == q for k, q in zip(beda, lama)):
+                    self.cara_biasa()
+                    for k in beda:
+                        k["diam"] = 0
+                else:
+                    self.tempo = min(0.12, self.tempo * 1.4)     # ada yang hilang: sedikit lebih pelan
         self.kurang |= any(k["stok"] + k["qty"] < k["target"] for k in kartu)
         tambah = [k["qty"] - q for k, q in zip(kartu, awal)]
-        return sum(tambah), anggaran - sum(n * k["harga"] for n, k in zip(tambah, kartu)), kartu
+        return sum(tambah), anggaran - sum(n * k["harga"] for n, k in zip(tambah, kartu))
+
+    def _tunggu_qty(self, kartu, lama):
+        """Isi "qty" begitu sampai ke yang dimau, atau sesudah angkanya lama tidak berubah. True kalau terbaca semua.
+
+        Layar bisa telat: mengoreksi selagi angkanya masih naik berarti menambah dobel.
+        """
+        m = self.m
+        mulai = berubah = m.jam.time()
+        akhir = None
+        while m.jalan and m.jam.time() - mulai < 4:
+            m.jam.sleep(0.05)
+            a = m._frame()
+            kini = [self._qty(a, k) if a is not None else None for k in kartu]
+            if all(q == k["mau"] for q, k in zip(kini, kartu)):
+                break
+            t = m.jam.time()
+            if kini != akhir:
+                akhir, berubah = kini, t
+            elif t - berubah > (0.7 if kini != lama else 1.2):
+                break
+        for k, q in zip(kartu, kini):
+            if q is not None:
+                k["qty"] = q
+        return None not in kini
 
     def _isi_keranjang(self, a, anggaran):
-        """Isi dari atas ke bawah, lalu periksa lagi sambil naik: yang terlewat atau kurang dilengkapi."""
+        """Dari baris teratas ke bawah. Letak tiap baris dihitung dari bilah gulung, jadi tidak ada yang terlompati."""
         total = self.diketuk = 0
         self.kurang = self.ragu = False
         cukup = max(self.m.cfg[k] for k in ("restock_jumlah", "restock_diskon_kecil", "restock_diskon_besar"))
-        for arah in (1, -1):
-            if arah < 0 and total > 0 and not self.kurang and not self.ragu:
-                break                                   # semua sudah pas: pembeli menunggu, jangan diperiksa ulang
-            for _ in range(12):
-                n, anggaran, kartu = self._isi_halaman(a, anggaran)
+        beres, coba, geser, macet = set(), {}, 0.0, 0          # baris yang selesai; percobaan baca; posisi gulungan
+        for _ in range(30):
+            if not self.m.jalan or a is None:
+                break
+            t = self.bilah(a)
+            if t:
+                geser = (t[0] - BILAH0) * 585 / t[1]
+            tombol = self.tombol_kartu(a)
+            if tombol:                                  # dirapikan ke kelipatan jarak baris
+                y = min(q[1] for q in tombol)
+                geser += (BARIS0 + JARAK * round((y + geser - BARIS0) / JARAK)) - (y + geser)
+            nomor = lambda y: round((y + geser - BARIS0) / JARAK)
+            kerja = [q for q in tombol if nomor(q[1]) not in beres]
+            if kerja:
+                kartu, baris = self.kartu(a, kerja), {nomor(q[1]) for q in kerja}
+                buram = self.buram
+                n, anggaran = self._isi_halaman(a, kartu, anggaran)
                 total += n
+                for b in baris:
+                    coba[b] = coba.get(b, 0) + 1
+                # Ada kartu yang tertutup gambar melayang: baris itu dibaca lagi, yang sudah pas tidak ditambah.
+                if buram and max(coba[b] for b in baris) < 4:
+                    self.m.jam.sleep(0.15)
+                    a = self.m._frame()
+                    continue
+                self.ragu |= bool(buram)
+                beres |= baris
                 # Daftar urut dari stok paling sedikit: berhenti begitu semua di halaman ini sudah banyak.
-                if arah > 0 and (not kartu or min(k["asli"] for k in kartu) >= cukup):
+                if kartu and not buram and min(k["stok"] for k in kartu) >= cukup:
                     break
-                b = self._gulung(a, arah)
-                if b is None:
-                    break                               # sudah mentok
-                a = b
+            cari = next(i for i in range(99) if i not in beres)
+            dy = BARIS0 + JARAK * cari - geser - 455
+            if abs(dy) < 60:
+                break                                   # baris itu sudah di depan mata dan isinya terkunci semua
+            self._seret(max(-560, min(560, dy)))
+            b = self._diam()
+            if b is None:
+                break
+            r = lambda f: f[330:830:9, 420:1980:9].astype(np.int16)
+            macet = macet + 1 if np.abs(r(b) - r(a)).mean() < 2 else 0
+            if macet >= 2:
+                break                                   # sudah mentok
+            if not t and not macet:
+                geser += max(-560, min(560, dy))
+            a = b
         return total if total > 0 else max(0, self.diketuk)     # angkanya tak terbaca: halaman bayar yang memastikan
 
     def _tutup(self):
@@ -334,7 +455,7 @@ class Belanja:
                 m.hp.ketuk(*t["Lanjut"])
             elif m.bawaan.ada_judul(a, "hp"):
                 self._ketuk(1418, 811)                  # TUTUP HP
-            m.jam.sleep(0.8)
+            m.jam.sleep(0.5)
 
     def kerja(self, dialog=None):
         """dialog: titik tombol "Belanja di HP" kalau dipanggil dari popup stok belum cukup."""
@@ -349,7 +470,7 @@ class Belanja:
             self.gagal = 0 if berhasil else self.gagal + 1
             self.lagi = kini + (30 if berhasil else 180 if self.miskin else min(90, 8 * 2 ** min(self.gagal, 5)))
             if berhasil:
-                self.sudah.update({t: kini for t in self.tipis})
+                self.kirim = kini
             self._tutup()
             if m.jam.time() - mulai > 5:
                 m.catat(f"belanja di HP makan {m.jam.time() - mulai:.0f} dtk")
@@ -412,32 +533,38 @@ class Belanja:
     def _lanjut(self, judul):
         """Tombol kuning lebar di halaman checkout/kurir, di mana pun letaknya, lalu tunggu `judul`."""
         m, b = self.m, self.m.bawaan
-        m.jam.sleep(0.3)
-        a = m._frame()
-        k = [q for q in (b.kotak_kuning(a) if a is not None else []) if q[2] - q[0] > 260 and q[1] > 500]
-        if not k:
-            m.catat("tombol lanjut di halaman bayar tidak ketemu, restock dibatalkan", True)
-            return None
-        x0, y0, x1, y1 = max(k, key=lambda q: q[1])
-        m.hp.ketuk((x0 + x1) // 2, (y0 + y1) // 2)
-        return self._tunggu(self._di(judul))
+        for _ in range(3):
+            m.jam.sleep(0.15)
+            a = m._frame()
+            if a is not None and self._di(judul)(a):
+                return a
+            k = [q for q in (b.kotak_kuning(a) if a is not None else []) if q[2] - q[0] > 260 and q[1] > 500]
+            if k:
+                x0, y0, x1, y1 = max(k, key=lambda q: q[1])
+                self.ketuk_banyak([((x0 + x1) // 2, (y0 + y1) // 2)])
+            a = self._tunggu(self._di(judul), 2)        # tidak pindah halaman: ketukannya hilang, ulangi
+            if a is not None:
+                return a
+        m.catat("halaman bayar tidak mau lanjut, restock dibatalkan", True)
+        return None
 
     def _belanja(self, dialog=None):
         m, b = self.m, self.m.bawaan
+        self._siapkan_jari()
         self.terbuka = self._buka_hp(dialog)
         if not self.terbuka:
             return False
-        m.jam.sleep(0.4)
-        a = m._frame()
+        a = self._diam()
+        if a is None:
+            return False
         saldo = self.saldo(a)
         if not saldo:
             m.catat("saldo tidak terbaca, restock dibatalkan", True)
             return False
         batas = min(saldo * m.cfg["restock_maks_persen_uang"] // 100, saldo - ONGKIR)
         jumlah = self._isi_keranjang(self._ke_atas(a), batas)
-        a = m._frame()
-        if a is not None:
-            self._ke_atas(a)                            # belanja berikutnya mulai dari atas lagi
+        for _ in range(3):                              # belanja berikutnya mulai dari atas lagi
+            self._seret(-600, True)
         if not jumlah and not self.kurang:
             m.catat("belum perlu belanja: yang menipis sudah dikirim")
             return True
@@ -445,12 +572,15 @@ class Belanja:
             self.miskin = True
             m.catat("restock batal: uang belum cukup atau tidak ada yang perlu dibeli", True)
             return False
-        self._ketuk(1585, 735)                          # Checkout
-        if self._tunggu(self._di("checkout")) is None:
+        for _ in range(3):
+            self._ketuk(1585, 735)                      # Checkout
+            if self._tunggu(self._di("checkout"), 2) is not None:
+                break
+        else:
             return False
         if self._lanjut("kurir") is None or self._lanjut("bayar?") is None:     # kurir bawaan game
             return False
-        m.jam.sleep(0.4)
+        m.jam.sleep(0.25)
         a = m._frame()
         # Dicek sebelum memilih neobank: di tampilan baru ketukan itu bisa langsung membayar.
         total = b.rupiah(kuning(potong(a, 880, 300, 1120, 350))) if a is not None else None
@@ -464,8 +594,8 @@ class Belanja:
             return False
         if not b.ada_judul(a, "belanja"):
             m.hp.ketuk(*b.tombol(a, ["Ya, bayar"])["Ya, bayar"])
+            self._tunggu(lambda a: b.ada_judul(a, "belanja"), 3)
         m.catat(f"restock {jumlah} barang, Rp{total}", True)
-        m.jam.sleep(1.5)
         return True
 
 
@@ -487,7 +617,7 @@ class StokKurang:
         if not m.cfg["restock"]:
             m.status = "stok belum cukup, kamu yang belanja"
             m.jam.sleep(0.5)
-        elif kini >= m.belanja.lagi:
+        elif kini >= m.belanja.lagi and not m.belanja.menunggu_kurir():
             m.belanja.kerja(self.titik)
             m.belanja.tunda_buka = m.jam.time() + 20
         else:                               # barusan belanja: tutup popupnya, kurirnya butuh waktu
@@ -620,9 +750,7 @@ class Harga:
                 return False                # langkah tombolnya tidak bisa lebih dekat lagi
             # Satu ketukan dulu untuk tahu besar langkahnya.
             n = min(20, max(1, abs(beda) // langkah)) if langkah else 1
-            for _ in range(n):
-                m.hp.ketuk(1425 if beda > 0 else 1254, b["y"])
-                m.jam.sleep(0.12)
+            m.belanja.ketuk_banyak([(1425 if beda > 0 else 1254, b["y"])] * n)
             m.jam.sleep(0.25)
             # Tinggi kartunya ikut berubah begitu tulisan "lebih murah" hilang, jadi barisnya bisa bergeser.
             baru = [q for q in self._baris_diam() if q["acuan"] == b["acuan"] and abs(q["y"] - b["y"]) < 90]
@@ -633,7 +761,8 @@ class Harga:
             if geser:
                 langkah = geser // n if langkah is None else langkah
             else:
-                diam += 1
+                diam += not m.belanja.kilat
+                m.belanja.cara_biasa()
                 if diam >= 2:
                     return False
             b = baru[0]
@@ -678,6 +807,7 @@ class Harga:
         try:
             if jumlah is None:              # tombol di popup keluhan bisa langsung membuka HP-nya
                 m.belanja._tunggu(self._hp_terbuka, 2.5)
+            m.belanja._siapkan_jari()
             self.terbuka = terbuka = self._buka()
             if terbuka:
                 pas = self._semua(jumlah or 999, mulai + self.LAMA)

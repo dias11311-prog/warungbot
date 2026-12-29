@@ -30,6 +30,9 @@ UKURAN_TOMBOL = 36     # setengah sisi potongan gambar tombol yang diajarkan
 FOTO_LAMA = r"[0-9]{4}-[0-9]{6}-[a-z-]+\.png"    # misalnya 0204-173905-layar-asing.png
 
 
+TERTUTUP = {(1620, 709), (1801, 709), (1981, 709)}      # slot rak di belakang kotak "Stok masuk"
+
+
 class Mesin:
     def __init__(self, hp, pembaca, cfg, folder, jam=time):
         self.hp, self.pembaca, self.cfg, self.folder, self.jam = Jari(hp), pembaca, cfg, folder, jam
@@ -208,6 +211,8 @@ class Mesin:
         if nama in self.peta:
             if self.pembaca.masih_cocok(nama, layar, self.peta[nama]):
                 return self.peta[nama]      # kalau tidak cocok, labelnya bisa cuma tertutup sekejap
+            if self._kotak_stok(layar) and self.peta[nama] in TERTUTUP:
+                return self.peta[nama]      # kotak "Stok masuk" dari kurir menutupi labelnya, barangnya tetap di situ
         r = self.pembaca.cari_di_rak(baris, self.pembaca.rak(layar))
         if r is None:
             return None
@@ -215,8 +220,16 @@ class Mesin:
             self._ingat(nama, (r["x"], r["y"]))
         return r["x"], r["y"]
 
+    @staticmethod
+    def _kotak_stok(a):
+        """Kotak "Stok masuk" di bawah rak kanan: garis kuning di tepi kirinya, sesudah kurir datang."""
+        r = a[770:870, 1616:1636].astype(np.int16)
+        return bool(((r[..., 0] > 200) & (r[..., 1] > 140) & (r[..., 2] < 110)).any(1).mean() > 0.9)
+
     def _hafalkan_rak(self, layar):
         """Selagi menganggur, kenali satu slot yang belum dihafal. True kalau ada yang dikerjakan."""
+        if self._kotak_stok(layar):
+            return False                    # labelnya tertutup sebentar, jangan dicap kosong
         kenal = set(self.peta.values()) | self._slot_kosong
         for r in self.pembaca.rak(layar):
             t = (r["x"], r["y"])
