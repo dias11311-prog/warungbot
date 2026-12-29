@@ -52,8 +52,8 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
   Paling banyak memakai 90% uang. Uang sedikit: tiap barang dapat 10 dulu.
 - Pembeli datang soal utang: selalu **Tagih penuh**.
 - Utang lewat janji: sekali tiap hari di game, waktu sepi, bot membuka Buku Hutang, menekan cap merah **Tagih!**, lalu selalu
-  **Tagih halus**.
-- Ngojol: kamu yang memilih order, bot yang menyetir. Menghindari lubang, polisi tidur, mobil dan motor, mengambil koin yang
+  **Tagih halus**. Bukunya tidak digulung; tidak ada **Tagih!** berarti langsung ditutup.
+- Ojek: kamu yang memilih order, bot yang menyetir. Mau nyetir sendiri: matikan saklar **Auto ojek** di tab Luar, bisa juga di tengah jalan. Menghindari lubang, polisi tidur, mobil dan motor, mengambil koin yang
   jalurnya aman, dan mengerem hanya kalau tidak ada celah. Cara menyetir diganti ke Analog kalau masih Geser.
 - Bensin ojek dibeli sendiri hanya kalau tangkinya benar-benar kosong, karena sekali beli langsung penuh.
 - Preman minta uang keamanan: selalu **Saya akan lawan!**, lalu bot yang menangkis dan memukul. Menang memakan banyak energi.

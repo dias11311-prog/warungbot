@@ -443,7 +443,7 @@ class Mesin:
             return modul.latihan(a) or not self.cfg["adu_peringkat"]
         if n == "lawan preman":
             return not self.cfg["lawan_preman"]
-        return n in self.cfg["game_mati"] or (isinstance(modul, Lomba) and n != "tebak" and not self.cfg["sampingan"])
+        return n in self.cfg["game_mati"] or (isinstance(modul, Lomba) and n not in ("tebak", "ojek") and not self.cfg["sampingan"])
 
     def _warung_di_luar(self, a):
         """True kalau kertas pesanan kelihatan walaupun layarnya mirip di luar warung. Dicek sesekali."""

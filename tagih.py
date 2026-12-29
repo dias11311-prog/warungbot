@@ -3,13 +3,15 @@
 Sekali tiap hari di game, waktu warung sepi. Koordinat piksel layar 2400x1080, untuk buku yang ada
 peringatan dua baris "sudah lewat janji". Tanpa peringatan itu panelnya lebih pendek: judulnya turun
 54 piksel, sedangkan daftar dan tombol Tutup naik sebanyak itu juga.
+
+Bukunya tidak digulung: utang terbaru selalu paling atas, yang di bawah sudah lunas.
 """
 import numpy as np
 
 from layar import abu, cari_teks
 
 IKON_X, TUTUP, TUTUP_HP = 2190, (1200, 894), (1370, 997)
-DAFTAR = (396, 834)                         # bagian buku yang bisa digulung
+DAFTAR = (396, 834)                         # bagian buku yang berisi daftar
 
 
 class Tagih:
@@ -19,7 +21,7 @@ class Tagih:
         self.m = mesin
         self.lagi, self.gagal = 0.0, 0
         self.hari = None                    # gambar tanggal yang terakhir selesai ditagih
-        self.halaman = self.lewat = 0       # sampai mana hari ini
+        self.lewat = 0                      # cap yang tidak bisa ditagih hari ini
         self.terbuka = False                # bukunya dibuka bot dan belum kelihatan tertutup lagi
 
     # ---------- baca layar ----------
@@ -81,14 +83,6 @@ class Tagih:
                 hasil.append((1530 + int(x[0] + x[-1]) // 2, atas + int(y0 + y1) // 2))
         return hasil
 
-    def masih_ada(self, a):
-        """Baris paling bawah belum hijau (lunas): di bawahnya mungkin masih ada yang menunggak."""
-        g = self.geser(a) or 0
-        r = a[755 - g:828 - g, 760:960].astype(np.int16)
-        tinta = r.max(2) - r.min(2) > 60
-        hijau = tinta & (r[..., 1] > r[..., 0]) & (r[..., 1] > r[..., 2])
-        return bool(tinta.sum() > 60 and hijau.sum() < 0.5 * tinta.sum())
-
     # ---------- langkah ----------
     def perlu(self, a):
         if not self.m.cfg["tagih"] or self.m.jam.time() < self.lagi or self.ikon(a) is None:
@@ -99,7 +93,7 @@ class Tagih:
         return True
 
     def _buka(self, a):
-        """Halaman buku yang sedang dikerjakan, atau None."""
+        """Layar buku yang sudah terbuka, atau None."""
         m, tunggu = self.m, self.m.belanja._tunggu
         if a is None or not self.di_buku(a):
             titik = self.ikon(a) if a is not None else None
@@ -111,10 +105,6 @@ class Tagih:
             if a is None:
                 return None
         m.jam.sleep(0.4)
-        g = self.geser(a)
-        for _ in range(self.halaman):
-            m.hp.seret(1200, 790 - g, 1200, 510 - g, 500)
-            m.jam.sleep(0.5)
         return m._frame()
 
     def _tutup_hp(self):
@@ -163,7 +153,7 @@ class Tagih:
                     break
                 m.jam.sleep(0.7)
             if beres:
-                self.hari, self.halaman, self.lewat, self.gagal = self._tanggal_kini, 0, 0, 0
+                self.hari, self.lewat, self.gagal = self._tanggal_kini, 0, 0
                 m.catat(f"utang: {jumlah} orang ditagih halus" if jumlah else "utang: tidak ada yang perlu ditagih sekarang")
             else:
                 self.gagal += 1
@@ -181,7 +171,7 @@ class Tagih:
         return True
 
     def _semua(self, a, batas):
-        """(sudah sampai akhir, banyaknya yang ditagih)."""
+        """(tidak ada lagi tombol "Tagih!", banyaknya yang ditagih)."""
         m, jumlah = self.m, 0
         while m.jalan and m.jam.time() < batas:
             a = self._buka(a)
@@ -189,13 +179,7 @@ class Tagih:
                 return False, jumlah
             cap = self.cap(a)
             if self.lewat >= len(cap):
-                if not self.masih_ada(a) or self.halaman >= 6:
-                    return True, jumlah
-                # Gulung selalu dari atas lagi, supaya halamannya pasti.
-                self._tutup(a)
-                self.halaman, self.lewat = self.halaman + 1, 0
-                a = m.belanja._tunggu(self.ikon, 3)
-                continue
+                return True, jumlah
             m.hp.ketuk(*cap[self.lewat])
             b = m.belanja._tunggu(self.di_hp, 4)
             if b is None:
@@ -215,7 +199,4 @@ class Tagih:
                 return False, jumlah
             if len(self.cap(a)) >= len(cap):
                 self.lewat += 1
-            if self.halaman:                # _buka menggulung lagi, jadi mulai dari buku yang baru dibuka
-                self._tutup(a)
-                a = m.belanja._tunggu(self.ikon, 3)
         return False, jumlah

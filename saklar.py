@@ -22,6 +22,7 @@ FITUR = [
         ("minigame", "Terima ajakan main", "Tekan Main! kalau diajak"),
     ]),
     ("Luar warung", [
+        ("game:ojek", "Auto ojek", "Mati: kamu nyetir sendiri"),
         ("sapa_warga", "Sapa warga", "Sekali sehari per orang"),
         ("mancing", "Mancing", "Tombol Lanjut tetap kamu"),
         ("sampingan", "Kerja sampingan", "Mati: semua ikut mati"),
@@ -30,7 +31,7 @@ FITUR = [
         ("upah_otomatis", "Terima upah biasa sendiri", "Mati: kamu bisa pilih 2x lewat iklan"),
     ]),
 ]
-KERJA = [("ojek", "Ngojol", "Menyetir, ambil koin"), ("nasi kotak", "Nasi kotak", "Pilih tulisan yang sama"), ("sembako", "Bagi sembako", "Pilih nama yang sama"),
+KERJA = [("nasi kotak", "Nasi kotak", "Pilih tulisan yang sama"), ("sembako", "Bagi sembako", "Pilih nama yang sama"),
          ("rengginang", "Bikin rengginang", "Goreng sampai matang"), ("packing", "Packing pesanan", "Pilih kardus yang pas"),
          ("antar", "Antar pesanan", "Cocokkan nama rumah"), ("angkut", "Angkut material", "Jatuhkan sak ke gerobak"),
          ("panen padi", "Panen padi", "Sabet yang kuning saja"), ("laundry", "Laundry", "Tuang Molto sampai pas"),
@@ -55,8 +56,8 @@ ANGKA = [
     ("adu_jeda", "Jeda klik Adu Laris", "detik", 0.05, 5),
     ("jam_tutup", "Terakhir buka warung", "jam game", None, None),
 ]
-BOLEH = {k for _, isi in FITUR for k, _, _ in isi} | {PERINGKAT[0]}
-GAME = {k: n for k, n, _ in KERJA + WARUNG}
+GAME = {k: n for k, n, _ in KERJA + WARUNG} | {k[5:]: n for _, isi in FITUR for k, n, _ in isi if k[:5] == "game:"}
+BOLEH = {k for _, isi in FITUR for k, _, _ in isi if k[:5] != "game:"} | {PERINGKAT[0]}
 _kunci = threading.Lock()
 
 

@@ -148,6 +148,20 @@ def pengendara(a, c, v, q, aspal):
     return bool((r.max(2) < jalan.max() - 14).mean() > 0.55)
 
 
+BADAN = 430                                 # mulai baris ini ke bawah di depan kita: motor sendiri
+
+
+def _cuma_isi_lubang(benda, beda, jingga, x, c, i, v0, v1):
+    """Sisa gelap di dalam cincin lubang? Kendaraan sungguhan berdiri: di atasnya ada badannya."""
+    q, tengah = float(Q[i]), (v0 + v1) / 2
+    dekat = [o for o in benda if o["jenis"] == "rintangan" and -0.3 < q - o["q"] < 0.75 and o["v0"] < tengah < o["v1"]]
+    if not any(jingga[(np.abs(Q - o["q"] - 0.2) < 0.5)][:, np.abs(W - (o["v0"] + o["v1"]) / 2) < 0.36].mean() > 0.06 for o in dekat):
+        return False                        # polisi tidur: kuning, bukan jingga
+    lebar = min(0.12, max(0.05, (v1 - v0) / 2))
+    atasnya = ((H > 0.45 * H[i]) & (H < 0.75 * H[i]))[:, None] & (np.abs(x - (tengah + c) * H[i]) < lebar * H[i])
+    return not atasnya.any() or float(beda[atasnya].mean()) < 0.22
+
+
 def lihat(a, c, p=None, ingat=None, awal=False):
     """Isi jalan dari satu gambar: (benda, koin). benda: [{jenis, v0, v1, q}], koin: [(v, q)].
 
@@ -171,7 +185,7 @@ def lihat(a, c, p=None, ingat=None, awal=False):
     jingga = (b[..., 0] - b[..., 2] > 90) & (b[..., 0] - b[..., 1] > 48) & (b[..., 1] - b[..., 2] > 20) & (d[..., 0] > 40) & \
         (1.4 * (b[..., 1] - b[..., 2]) > b[..., 0] - b[..., 1])
     if p is not None:                       # motor sendiri dan tulisan "+Rp500 tip" di depannya
-        beda &= ~((np.abs(W - p) < 0.19)[None] & (H > 330)[:, None])
+        beda &= ~((np.abs(W - p) < 0.19)[None] & (H > BADAN)[:, None])
         emas = (b[..., 0] - b[..., 2] > 45) & (b[..., 0] - b[..., 1] < 75) & (np.abs(W - p) < 0.42)[None] & \
             ((H > 365) & (H < 480))[:, None]
         beda &= kotak_rata(emas, 2, 3) < 0.04
@@ -190,6 +204,9 @@ def lihat(a, c, p=None, ingat=None, awal=False):
     kabut = 26 if malam else np.interp(Q, (3.6, 5), (24, 11))[:, None]
     tua = 1.4 * (b[..., 1] - b[..., 2]) > b[..., 0] - b[..., 1]
     pita = (kuning | ((k - kotak_rata(k, 14, 0) > kabut) & (b[..., 0] > b[..., 2]))) & tua
+    merah = (b[..., 0] - b[..., 1] > 70) & (b[..., 0] - b[..., 2] > 70) & ~tua & (b[..., 0] > 110)
+    # Badan skuter: kuning kusam, beda dari cincin jingga lubang dan dari koin yang emas terang.
+    kusam = kuning & (0.7 * (b[..., 1] - b[..., 2]) > b[..., 0] - b[..., 1]) & (b[..., 0] < (185 if malam else 235))
     for v in LAJUR:
         lajur = np.abs(W - v) < 0.22
         isi = kotak_rata((pita[:, lajur].mean(1) > 0.6)[:, None], 1, 0)[:, 0] > 0.3
@@ -200,7 +217,9 @@ def lihat(a, c, p=None, ingat=None, awal=False):
                 if not any(o["v0"] == v - 0.33 and q - o["q"] < 0.7 for o in benda):
                     benda.append({"jenis": "rintangan", "v0": v - 0.33, "v1": v + 0.33, "q": q})
                 daerah = slice(max(0, i0 - 3), i1 + 4), np.abs(W - v) < 0.36
-                beda[daerah] = kuning[daerah] = False
+                # Motor yang sedang melintas di atasnya jangan ikut terhapus: yang dihapus cuma belang kuning-hitamnya.
+                beda[daerah] &= (kotak_rata(pita, 1, 2) < 0.12)[daerah] | merah[daerah]
+                kuning[daerah] = False
 
     # Koin: bulatan kuning kecil yang berdiri sendiri.
     sisa = kotak_rata(kuning & dalam, 1, 3)
@@ -216,14 +235,26 @@ def lihat(a, c, p=None, ingat=None, awal=False):
         yy, xx = np.nonzero(petak)
         lebar = np.percentile(xx, 97) - np.percentile(xx, 3)
         luar = beda[i0:i1, max(0, j - 18):j + 19] & ~kuning[i0:i1, max(0, j - 18):j + 19]
-        if 0.05 <= lebar * 0.0125 <= 0.24 and luar.mean() < 0.3:
+        # Koin selalu emas terang, juga di malam hari. Motor kuning lebih redup, lampu depannya pucat; pengendaranya
+        # yang berbaju gelap nyaris tidak kelihatan di aspal malam. Yang tidak pasti koin dibiarkan jadi benda biasa.
+        warna = np.median(b[i0:i1, j0:j1][petak], 0)
+        emas = warna[0] > (150 if Q[i] > 6 else 198 if malam else 212) and warna[1] - warna[2] > (45 if Q[i] > 6 or not malam else 66)
+        kerucut = malam and not emas and warna[0] - warna[1] > 16 and warna[1] - warna[2] < 45      # jingga-putih, di pinggir lubang
+        if kerucut:
+            beda[max(0, i0 - 2):i1 + 3, max(0, j0 - 2):j1 + 2] = False
+        elif 0.05 <= lebar * 0.0125 <= 0.24 and luar.mean() < 0.3 and (emas or not malam):
             v, q = float(W[j0] + xx.mean() * 0.0125), float(Q[i0] + yy.mean() * 0.05)
-            if pengendara(a, c, (v + c) * 0.95 - c, q, aspal[:, 0]):        # badan motor kuning, bukan koin
+            if not emas or pengendara(a, c, (v + c) * 0.95 - c, q, aspal[:, 0]):        # badan motor kuning, bukan koin
                 benda.append({"jenis": "kendaraan", "v0": v - 0.17, "v1": v + 0.17, "q": max(1.45, q - 0.15)})
                 h = 1000 / q                # pengendaranya sudah terhitung
                 beda &= ~((np.abs((W[None] + c) * H[:, None] - (v + c) * h) < 0.17 * h) & ((H > 0.6 * h) & (H < 1.15 * h))[:, None])
             else:
                 koin.append(((v + c) * 0.95 * LAYANG - c, q))
+                sisi = kusam[i0:i1, j0:j1]
+                if malam and q < 6 and sisi.sum() > max(12, 0.3 * petak.sum()):     # koinnya melayang di depan skuter
+                    y, u = np.nonzero(sisi)
+                    u = float(W[j0] + u.mean() * 0.0125)
+                    benda.append({"jenis": "kendaraan", "v0": u - 0.17, "v1": u + 0.17, "q": max(1.45, float(Q[i0 + y.min()]) - 0.1)})
             beda[max(0, i0 - 2):i1 + 3, max(0, j0 - 2):j1 + 2] = False
         sisa[:i1 + 1, j0:j1] = 0
 
@@ -261,11 +292,14 @@ def lihat(a, c, p=None, ingat=None, awal=False):
             atasnya = ((H > 0.5 * H[i]) & (H < 0.8 * H[i]))[:, None] & (np.abs(x - (v0 + v1 + 2 * c) / 2 * H[i]) < max(0.05, (v1 - v0) / 2) * H[i])
             rata = semua[atasnya].mean() < 0.12 if atasnya.any() else False
         x0, x1 = (v0 + c) * H[i] - 0.04 * H[i], (v1 + c) * H[i] + 0.04 * H[i]
-        tutup = (x >= x0) & (x <= x1) & ((H > (0.72 if lubang or rata else 0.33) * H[i]) & (H <= H[i] + 1))[:, None]
+        tutup = (x >= x0) & (x <= x1) & ((H > (max(0.72, Q[i] / (Q[i] + 0.7)) if lubang or rata else 0.33) * H[i]) & (H <= H[i] + 1))[:, None]
         if rata:
             t = min(LAJUR, key=lambda v: abs(v - (v0 + v1) / 2))
             if v1 - v0 > 0.3 and abs(t - (v0 + v1) / 2) < 0.2:
                 benda.append({"jenis": "rintangan", "v0": t - 0.33, "v1": t + 0.33, "q": float(Q[i])})
+        elif not lubang and merah[i:i + 9, r[0]:r[1]].sum() < 6 and \
+                (not malam or kusam[i:i + 9, r[0]:r[1]].sum() < max(10, 0.3 * bagian.sum())) and _cuma_isi_lubang(benda, semua, jingga, x, c, i, v0, v1):
+            pass
         elif v1 - v0 > 0.07:
             tengah, w = (v0 + v1) / 2, max(0.17, (v1 - v0) / 2)
             if not lubang:
@@ -341,29 +375,43 @@ class Jalur:
             return
         t, s = np.array(r).T
         u = float(np.polyfit(t - t[0], s, 1)[0])
+        o["mentah"] = u
         dekat = min(laju_mungkin(o), key=lambda m: abs(m - u))
         yakin = min(0.5, lama / 1.4)        # lajunya memang cuma dua macam itu; sisanya derau
         u = yakin * u + (1 - yakin) * dekat
         o["u"], o["pasti"] = min(2.6, max(0.6 if len(laju_mungkin(o)) == 1 else -2.8, u)), True
 
-    def _cocok(self, daftar, lihat, t, benda, c):
+    @staticmethod
+    def _bergerak(o):
+        """Benar-benar kendaraan yang berjalan, bukan lubang yang dari jauh mirip kendaraan? Lubang itu diam."""
+        return o["jenis"] == "kendaraan" and o["n"] > 2 and abs(o.get("mentah", 0)) > 0.75
+
+    def _cocok(self, daftar, lihat, t, benda, c, p=None, koin=()):
         baru = []
+        batas = 1000 / BADAN
+
+        def terpotong(o, n):
+            """Kendaraan tepat di depan: roda dan badannya tertutup motor kita, yang terlihat cuma bagian atasnya."""
+            return (p is not None and o["jenis"] == n["jenis"] == "kendaraan" and o["n"] > 2 and o["q"] < batas + 0.25 and
+                    o["q"] < n["q"] < o["q"] + 1.5 and n["q"] > batas - 0.05 and abs((o["v0"] + o["v1"]) / 2 - p) < 0.28)
         for n in sorted(lihat, key=lambda n: n["q"]):
             def jauh(o):
                 pilihan = [o["q"]]
                 if o["jenis"] == "kendaraan" and not o["pasti"]:    # belum tahu arahnya: dua-duanya mungkin
                     pilihan += [o["q"] + u * (t - o["t"]) for u in laju_mungkin(o) if u != o["u"]]
                 return min(abs(q - n["q"]) for q in pilihan)
-            calon = [o for o in daftar if o["t"] < t and jauh(o) < 0.4 + 0.05 * o["q"] and
-                     not (o["jenis"] == "kendaraan" and o["n"] > 3 and n["jenis"] == "rintangan") and     # melewati lubang
+            calon = [o for o in daftar if o["t"] < t and (jauh(o) < 0.4 + 0.05 * o["q"] or terpotong(o, n)) and
+                     not (n["jenis"] == "rintangan" and self._bergerak(o)) and        # melewati lubang
                      (abs(o["v"] - n["v"]) < 0.17 if n["jenis"] == "koin" else min(o["v1"], n["v1"]) - max(o["v0"], n["v0"]) > 0.08)]
             if not calon:
-                if n["q"] > (2.2 if n["jenis"] == "koin" else 2.8):            # yang muncul tiba-tiba di dekat motor cuma tulisan atau panah
+                # Yang muncul tiba-tiba di dekat motor biasanya tulisan atau panah, kecuali kendaraan di lajur sebelah.
+                sebelah = n["jenis"] == "kendaraan" and p is not None and abs((n["v0"] + n["v1"]) / 2 - p) > 0.3
+                if n["q"] > (2.2 if n["jenis"] == "koin" else 1.7 if sebelah else 2.8):
                     baru.append({**n, "u": laju_awal(n), "pasti": n["jenis"] != "kendaraan", "t": t, "n": 1, "hilang": 0,
                                  "catat": [(t, n["q"] + self.jarak)]})
                 continue
             o = min(calon, key=lambda o: jauh(o) + 0.3 * (o["jenis"] != n["jenis"]))
-            if n["jenis"] == "kendaraan" and n["q"] < 1.7:          # ujungnya sudah lewat tepi bawah layar
+            if n["jenis"] == "kendaraan" and (n["q"] < 1.7 or terpotong(o, n)):     # ujungnya sudah tidak kelihatan
                 o["t"], o["hilang"] = t, 0
                 continue
             # Makin dekat makin jelas: jenis dan lebar terbaru yang dipakai.
@@ -379,7 +427,7 @@ class Jalur:
                 o["catat"] = [k for k in o["catat"] if t - k[0] < 1.0] + [(t, n["q"] + self.jarak)]
                 self._laju_benda(o)
         for o in daftar:
-            if o["jenis"] == "kendaraan" and t - o["t"] > 0.9 and o["q"] > 1.9:
+            if o["jenis"] == "kendaraan" and t - o["t"] > (2 if o["q"] < batas and p is not None and abs((o["v0"] + o["v1"]) / 2 - p) < 0.28 else 0.9) and o["q"] > 1.9:
                 o["hilang"] = 3             # sudah lama tidak kelihatan
             elif o["t"] < t and ((2.3 < o["q"] < 5.5) if o["jenis"] == "koin" else 2.9 < o["q"] < 7):
                 u = (o["v0"], o["v1"]) if "v0" in o else (o["v"], o["v"])
@@ -387,14 +435,18 @@ class Jalur:
                 tutup = any(b["q"] + 0.2 < o["q"] < 3 * b["q"] and b["jenis"] == "kendaraan" and
                             (b["v0"] + c) / b["q"] < (u[1] + c) / o["q"] and (b["v1"] + c) / b["q"] > (u[0] + c) / o["q"]
                             for b in benda)
+                # Motor di atas polisi tidur atau lubang sering menyatu dengan belangnya, dan koin bisa menutupinya.
+                if self._bergerak(o):
+                    tutup = tutup or any(b["jenis"] == "rintangan" and -0.8 < o["q"] - b["q"] < 1.2 and b["v0"] < o["v1"] and b["v1"] > o["v0"]
+                                         for b in benda) or any(o["v0"] < v < o["v1"] and abs(q - o["q"]) < 1.2 for v, q in koin)
                 o["hilang"] += 0.34 if tutup else 1
         habis = lambda o: 1.5 if o["jenis"] == "koin" else BELAKANG - PANJANG[o["jenis"]] - (0.6 if o["jenis"] == "kendaraan" else 0)
         return [o for o in daftar + baru if o["hilang"] < 3 and o["q"] > habis(o) and not (o["n"] == 1 and t - o["t"] > 0.3)]
 
-    def isi(self, t, benda, koin, c=0.0, rem=False, terukur=None):
+    def isi(self, t, benda, koin, c=0.0, rem=False, terukur=None, p=None):
         self.maju(t, rem, terukur)
         self.koin = self._cocok(self.koin, [{"jenis": "koin", "v": v, "q": q} for v, q in koin], t, benda, c)
-        self.benda = self._cocok(self.benda, benda, t, benda, c)
+        self.benda = self._cocok(self.benda, benda, t, benda, c, p, koin)
         # Benda bergerak yang terlihat di tempat koin berarti memang kendaraan.
         self.koin = [k for k in self.koin if not any(
             o["jenis"] == "kendaraan" and o["n"] > 1 and o["v0"] - 0.05 < k["v"] < o["v1"] + 0.05 and -0.5 < k["q"] / LAYANG - o["q"] < 0.9
@@ -632,6 +684,10 @@ class Ojek(Lomba):
                     continue
                 kini = jam.time()
                 hilang, m.terakhir, gambar = 0, a, gambar + 1
+                if m._dimatikan(self, a):   # dimatikan dari panel di tengah jalan
+                    m.catat("auto ojek dimatikan, sekarang kamu yang nyetir")
+                    mulai = None
+                    break
                 t = min(kini, m.hp.saat_gambar + 0.02)
                 sisa = self.waktu(a)
                 if mulai is None:
@@ -663,7 +719,7 @@ class Ojek(Lomba):
                 laju = laju_garis(garis_lama, garis, t - t_lama, jalur._laju(t - t_lama, setir.rem)[0]) if garis_lama is not None and kini - mulai > 1.2 else None
                 c_lama, t_lama, garis_lama = c, t, garis
                 benda, koin = lihat(a, c, p, aspal, kini - mulai < 1.1)
-                jalur.isi(t, benda, koin, c, setir.rem, laju)
+                jalur.isi(t, benda, koin, c, setir.rem, laju, p)
                 self._setir(setir, jalur, p, t, sisa)
         finally:
             setir.lepas()
