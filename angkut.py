@@ -118,6 +118,7 @@ class Angkut(Lomba):
         self.dasar = self.ramalan = None    # (waktu, jarak tempuh, laju): sebelum dan sesudah dibetulkan
         self.jatuh, self.siap, self.salah = None, 0.0, 0     # sak yang baru dilepas, belum terlihat mendarat
         self.pasti = self.penuh = False     # ramalannya sudah dicocokkan ke layar; gerobaknya sedang berganti
+        self.alir = False                   # gambarnya dari aliran, bukan screencap
         self.kilat, self.mandek = None, 0   # ketukan langsung ke layar sentuh; None = belum dicoba
         self._telat_awal()
 
@@ -131,11 +132,13 @@ class Angkut(Lomba):
 
     def _telat_awal(self):
         """Muat telat yang dihafal untuk cara mengetuk yang sekarang dipakai."""
-        self.kunci = "kilat" if self.kilat else "biasa"
+        biasa = "kilat" if self.kilat else "biasa"
+        self.kunci = biasa + (" alir" if self.alir else "")     # umur gambarnya beda, jadi telat yang terukur juga beda
         self.catatan = []
         try:
             with open(self.berkas) as f:
-                v = json.load(f)[self.kunci]
+                d = json.load(f)
+            v = d.get(self.kunci) or d[biasa][-1:]
             self.catatan = [min(0.8, max(-0.5, float(t))) for t in (v if isinstance(v, list) else [v])][-7:]
         except (OSError, ValueError, KeyError, TypeError):
             pass
@@ -163,6 +166,12 @@ class Angkut(Lomba):
 
     def kerja(self, a):
         """Main terus sampai minigame-nya lewat: tiap gambar dipakai, tidak ada yang dihitung ulang dari nol."""
+        try:
+            self._main(a)
+        finally:
+            self.m.hp.layar_selesai()
+
+    def _main(self, a):
         m, jam = self.m, self.m.jam
         m.status = "kerja sampingan: angkut material"
         if self.kilat is None:
@@ -172,18 +181,26 @@ class Angkut(Lomba):
         if mulai - self.kapan > 1.5:
             self.ramalan, self.lihat, self.jatuh = None, [], None
             self.pasti = self.penuh = False
-        putar, akhir, jeda = 0.3, None, 0
-        while m.jalan and jam.time() - mulai < 10:
+        putar, akhir, jeda, self.cek = 0.3, None, 0, 0.0
+        while m.jalan and jam.time() - mulai < 45:
             t = self.kapan = jam.time()
             putar = max(t - akhir, 0.7 * putar) if akhir else putar
             akhir = t
-            if self.cukup(a):
+            if t > self.cek + 0.5:
+                self.cek = t
+                if self.cukup(a):
+                    return
+            a = m._frame(PETAK, alir=True)
+            alir = m.hp.cara_lihat == "aliran"
+            if a is None or m._dimatikan(self, a):
                 return
-            a = m._frame(PETAK)
+            if alir != self.alir:
+                self.alir = alir
+                self._telat_awal()
             lama = jam.time() - t
-            t += 0.4 * lama                 # gambarnya diambil di tengah-tengah proses itu
-            if a is None:
-                return
+            t = m.hp.saat_gambar
+            if not alir:
+                t += 0.4 * (jam.time() - t)     # gambarnya diambil di tengah-tengah proses itu
             x, sak = gantung(a, bool(m.hp.baru)), jatuhan(a)
             if x is None and not self.kenal(a):
                 return
@@ -232,7 +249,7 @@ class Angkut(Lomba):
             if self.salah >= 2:             # ramalannya memang salah: mulai dari nol
                 self.ramalan = self.jatuh = None
             return False
-        if len(self.lihat) < (2 if lama > 0.22 else 3):
+        if len(self.lihat) < (2 if lama > 0.22 else 3) or self.alir and self.lihat[-1][0] - self.lihat[0][0] < 0.12:
             return False
         s = self.skor(a)
         biasa = LAJU + TAMBAH * min(s[0] if s else 0, 25)

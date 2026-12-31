@@ -59,6 +59,8 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
   **Tagih halus**. Bukunya tidak digulung; tidak ada **Tagih!** berarti langsung ditutup.
 - Ojek: kamu yang memilih order, bot yang menyetir. Mau nyetir sendiri: matikan saklar **Auto ojek** di tab Luar, bisa juga di tengah jalan. Menghindari lubang, polisi tidur, mobil dan motor, mengambil koin yang
   jalurnya aman, dan mengerem hanya kalau tidak ada celah. Cara menyetir diganti ke Analog kalau masih Geser.
+  Layarnya dilihat lewat aliran `screenrecord` (jauh lebih cepat dari `screencap`), dan kembali ke `screencap` kalau HP-nya
+  tidak bisa. Yang dipakai tertulis di Catatan sesudah tiap perjalanan: `lewat aliran` atau `lewat screencap`.
 - Bensin ojek dibeli sendiri hanya kalau tangkinya benar-benar kosong, karena sekali beli langsung penuh.
 - Preman minta uang keamanan: selalu **Saya akan lawan!**, lalu bot yang menangkis dan memukul. Menang memakan banyak energi.
 - Minigame tip: Hitung Kembalian Kilat, Bungkus Rapi, dan Tebak Pesanan Langganan.
@@ -72,6 +74,7 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
   Panen padi: yang kuning disabet, garisnya diputus di padi hijau (-1). Kebun: berhenti sendiri kalau tasnya penuh.
   Angkut material: ketukannya ditulis langsung ke layar sentuh supaya telatnya tetap. Kalau tidak sampai ke game,
   bot kembali ke cara biasa. Tiap sak dicatat di panel: `semen jatuh +8 piksel dari tengah`.
+  Laundry: sesudah semua baju diseret, layarnya dilihat lagi dan yang ketinggalan langsung diseret ulang.
   Daftar yang urutannya berubah-ubah dibaca ulang tiap langkah. Hanya yang gratis hari itu; kalau pilihannya
   bukan soal kerja (misalnya ajakan Jumatan), kamu yang pilih. Upahnya kamu yang pilih: terima biasa atau tonton iklan untuk 2x.
 - Jalan TIDAK otomatis: kamu yang menggerakkan Pak Misran, menekan "Ikuti", keluar-masuk warung, dan tidur.

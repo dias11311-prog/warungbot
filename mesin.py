@@ -171,9 +171,9 @@ class Mesin:
         self.jam.sleep(1.0)
 
     # ---------- layar ----------
-    def _frame(self, petak=None, kembar=False):
+    def _frame(self, petak=None, kembar=False, alir=False):
         """petak: bagian layar (letak lama) yang dibutuhkan, supaya minigame yang buru-buru lebih cepat."""
-        a = self.hp.layar_kembar() if kembar else self.hp.layar()
+        a = self.hp.layar_alir() if alir else self.hp.layar_kembar() if kembar else self.hp.layar()
         self.hp.baru = None
         if a.shape[:2] == (LEBAR, TINGGI):
             return None                     # layar tegak: game tidak di depan

@@ -1,4 +1,5 @@
 """Akses HP lewat root: ambil gambar layar, ketuk, notifikasi, tombol volume."""
+import fcntl
 import os
 import re
 import select
@@ -197,6 +198,97 @@ class Sentuh:
             return False
 
 
+class Aliran:
+    """Gambar layar yang mengalir terus dari `screenrecord`, separuh ukuran, tanpa menyalakan program tiap gambar.
+
+    `screencap` butuh sekitar 0,2 detik per gambar; di sini gambarnya sudah ada begitu diminta. Tidak semua HP bisa,
+    jadi gambar pertamanya dicocokkan dulu dengan screencap, dan kalau tidak sama HP memakai cara biasa.
+    """
+    L, T = 1200, 540
+    PERINTAH = f"exec screenrecord --output-format=raw-frames --size {L}x{T} -"
+    UMUR = 0.04                             # kira-kira umur isi gambar waktu selesai diterima
+
+    def __init__(self):
+        self.p = self.gambar = None
+        self.kabar = threading.Condition()
+        self.terbalik = False
+
+    def mulai(self):
+        try:
+            self.p = subprocess.Popen(["su", "-c", "PATH=/system/bin:/system/xbin:$PATH; " + self.PERINTAH],
+                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                      env=LINGKUNGAN, bufsize=0)
+        except OSError:
+            return False
+        try:
+            fcntl.fcntl(self.p.stdout.fileno(), 1031, 1 << 20)      # pipa 1 MB: lebih sedikit bolak-balik
+        except OSError:
+            pass
+        self.gambar = None
+        threading.Thread(target=self._baca, args=(self.p,), daemon=True).start()
+        return True
+
+    def _baca(self, p):
+        """Selalu habiskan pipanya, supaya yang tersimpan selalu gambar terbaru."""
+        n = self.L * self.T * 3
+        try:
+            while p is self.p:
+                b = bytearray(n)
+                v, i = memoryview(b), 0
+                while i < n:
+                    k = p.stdout.readinto(v[i:])
+                    if not k:
+                        return
+                    i += k
+                with self.kabar:
+                    if p is not self.p:
+                        return
+                    self.gambar = time.time(), b
+                    self.kabar.notify_all()
+        except (OSError, ValueError):
+            pass
+        finally:
+            with self.kabar:
+                if p is self.p:
+                    self.p = None
+                self.kabar.notify_all()
+            p.stdout.close()                # screenrecord berhenti sendiri begitu pipanya putus
+            p.kill()
+            p.wait()
+
+    def ambil(self, sesudah, batas):
+        """(waktu, gambar kecil) yang lebih baru dari `sesudah`, atau None."""
+        with self.kabar:
+            self.kabar.wait_for(lambda: self.p is None or self.gambar and self.gambar[0] > sesudah, batas)
+            if not self.gambar or self.gambar[0] <= sesudah:
+                return None
+            t, b = self.gambar
+        a = np.frombuffer(b, np.uint8).reshape(self.T, self.L, 3)
+        return t, a[::-1] if self.terbalik else a
+
+    def cocok(self, layar):
+        """Bandingkan dengan screencap yang baru diambil: isinya sama? Sekalian lihat apakah gambarnya terbalik."""
+        if layar.shape[:2] != (2 * self.T, 2 * self.L):
+            return False
+        g = self.ambil(0, 0.1)
+        if g is None:
+            return False
+        acuan = layar[16:216:8, 16::16].astype(np.int16)            # bagian atas: panel judulnya tidak bergerak
+        beda = [float(np.abs(a[8:108:4, 8::8].astype(np.int16) - acuan).mean()) for a in (g[1], g[1][::-1])]
+        if min(beda) > 22:
+            return False
+        if beda[1] < beda[0]:
+            self.terbalik = not self.terbalik
+        return True
+
+    def berhenti(self):
+        self.p, p = None, self.p
+        with self.kabar:
+            self.kabar.notify_all()
+        if p:
+            p.terminate()
+
+
 class HP:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -206,6 +298,7 @@ class HP:
         self._mata2, self._antre, self._kembar = Cangkang(), [], True       # mata kedua, untuk layar_kembar
         self._lama, self._lama_kembar = 0.2, 0.0                            # lama satu tangkapan (detik)
         self._sentuh = Sentuh()
+        self._alir, self._alir_siap, self._alir_gagal, self._alir_akhir = Aliran(), False, 0, 0.0
         self._cara = None                   # cara menahan jari: "langsung", "terbalik", atau "input"
         self.saat_gambar = 0.0              # kapan gambar terakhir mulai ditangkap
         self._bisa_tahan = None             # Android lama tidak punya `input motionevent`
@@ -250,14 +343,49 @@ class HP:
         d, lama, self.saat_gambar = hasil if len(hasil) == 3 else (None, 0, self.saat_gambar)
         self._tangkap(mata)
         if d is None:
-            self.layar_selesai()
+            self._buang_antre()
             self._kembar = False                # tidak didukung HP ini: kembali ke satu tangkapan
             return self.layar()
         self._lama_kembar += 0.2 * (lama - self._lama_kembar) if self._lama_kembar else lama
         if self._lama_kembar > 1.7 * self._lama:
             self._kembar = False                # malah saling memperlambat
-            self.layar_selesai()
+            self._buang_antre()
         return self._urai(d)
+
+    def layar_alir(self):
+        """Gambar terbaru secepat mungkin, untuk menyetir. Panggil berturut-turut, lalu layar_selesai().
+
+        Selama alirannya belum siap, atau kalau tidak jalan di HP ini, isinya sama dengan layar_kembar().
+        """
+        if not self._alir_siap:
+            if self._alir_gagal < 2 and self._alir.p is None:
+                self._alir_mulai = time.time()
+                if not self._alir.mulai():
+                    self._alir_gagal = 2
+            a = self.layar_kembar()
+            if self._alir_gagal < 2:
+                if self._alir.ambil(0, 0) is not None and self._alir.cocok(a):
+                    self._alir_siap, self._alir_akhir = True, 0.0
+                elif self._alir.p is None or time.time() - self._alir_mulai > 3:
+                    self._alir.berhenti()
+                    self._alir_gagal += 1
+            return a
+        g = self._alir.ambil(self._alir_akhir, 0.4)
+        if g is None:                       # layarnya diam, atau alirannya putus
+            self._buang_antre()
+            if self._alir.p is None:
+                self._alir_siap = False
+                self._alir_gagal += 1
+            return self.layar()
+        self._alir_akhir, a = g
+        self.saat_gambar = g[0] - self._alir.UMUR
+        penuh = np.empty((2 * Aliran.T, 2 * Aliran.L, 3), np.uint8)
+        penuh[::2, ::2] = penuh[::2, 1::2] = penuh[1::2, ::2] = penuh[1::2, 1::2] = a
+        return penuh
+
+    @property
+    def cara_lihat(self):
+        return "aliran" if self._alir_siap else "screencap"
 
     def _tangkap(self, mata):
         hasil = []
@@ -273,10 +401,16 @@ class HP:
         t.start()
         self._antre.append((t, mata, hasil))
 
-    def layar_selesai(self):
+    def _buang_antre(self):
         """Buang tangkapan yang masih berjalan; gambarnya sudah basi."""
         while self._antre:
             self._antre.pop(0)[0].join(8)
+
+    def layar_selesai(self):
+        self._buang_antre()
+        if self._alir.p:
+            self._alir.berhenti()
+        self._alir_siap = False
 
     @staticmethod
     def _urai(d):
