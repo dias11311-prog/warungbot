@@ -44,6 +44,7 @@
   "restock_batas": 5,
   "restock_ikut": 0,
   "restock_promo_harian": 15,
+  "restock_promo_maks": 40,
   "restock_minimal": 10,
   "restock_jumlah": 15,
   "restock_diskon_kecil": 15,

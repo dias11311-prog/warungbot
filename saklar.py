@@ -51,6 +51,7 @@ ANGKA = [
     ("restock_diskon_kecil", "Saat promo 10%", "barang", 5, 999),
     ("restock_diskon_besar", "Saat promo 15% ke atas", "barang", 5, 999),
     ("restock_promo_harian", "Beli promo 15% ke atas sekali sehari", "barang, 0 = mati", 0, 100),
+    ("restock_promo_maks", "Promo dibeli kalau stoknya di bawah", "barang", 1, 999),
     ("restock_maks_persen_uang", "Uang yang boleh dipakai", "persen", 10, 100),
     ("energi_min", "Ngopi atau makan di energi", "persen, 0 = mati", 0, 90),
     ("energi_min_kerja", "Tolak kerja di bawah energi", "persen", 0, 90),

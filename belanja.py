@@ -31,12 +31,12 @@ def rencana(kartu, anggaran, cfg, promo=0):
     """Isi "beli" tiap kartu: kekurangannya saja supaya TOTAL stok jadi `restock_jumlah` (diskon lebih banyak).
 
     Hanya yang stoknya sudah sampai batas. Yang masih banyak dibiarkan, supaya uangnya tidak habis sekali belanja.
-    promo: belanja promo harian, yang diskonnya 15% ke atas ditambah segini berapa pun stoknya.
+    promo: belanja promo harian, yang diskonnya 15% ke atas ditambah segini asal stoknya di bawah `restock_promo_maks`.
     """
     pilih, batas_stok = [], batas_isi(cfg)
     for k in kartu:
         k["beli"] = k["target"] = 0
-        borong = k["stok"] + promo if promo and k["diskon"] >= 15 else 0
+        borong = k["stok"] + promo if promo and k["diskon"] >= 15 and k["stok"] < cfg["restock_promo_maks"] else 0
         if k["stok"] > batas_stok and not borong:
             continue
         n = cfg["restock_jumlah"]
@@ -519,6 +519,8 @@ class Belanja:
         self.promo_jenis = 0
         self.kurang = self.ragu = False
         batas = batas_isi(self.m.cfg)
+        if self.promo:                                  # promo dilihat sampai stok yang lebih banyak
+            batas = max(batas, self.m.cfg["restock_promo_maks"] - 1)
         beres, kartu_beres, coba, ulang, geser, macet, lewat = set(), set(), {}, {}, 0.0, 0, set()
         for _ in range(60):
             if not self.m.jalan or a is None:
@@ -557,8 +559,7 @@ class Belanja:
                 beres |= baris
                 # Daftar urut dari stok paling sedikit: berhenti begitu satu halaman di atas batas semua, asal
                 # yang menipis di rak sudah ketemu semua.
-                # Promo bisa ada di barang yang stoknya banyak, jadi belanja promo melihat sampai bawah.
-                if kartu and not buram and not self.promo and min(k["asli"] for k in kartu) > batas and self._semua_ketemu():
+                if kartu and not buram and min(k["asli"] for k in kartu) > batas and self._semua_ketemu():
                     break
             # Kartu sebaris ada empat. Kurang dari itu: ujung daftar, atau ada yang tertutup sesaat. Dilihat lagi dulu.
             bolong = [b for b in {nomor(q[1]) for q in tombol} if sum(c[0] == b for c in kartu_beres) < 4]

@@ -46,7 +46,7 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
 - Pembeli minta ngutang: tombol biru **CICIL 0%** (DANA) kalau ada, kalau tidak **Kasih utang** di buku.
 - Restock begitu ada barang yang stoknya sampai `restock_batas`. Yang diisi HANYA barang yang sudah sampai batas itu,
   sampai TOTAL stoknya `restock_jumlah` (stok 4 beli 11). Barang lain dibiarkan.
-  Sekali tiap hari game, barang yang promonya 15% ke atas ditambah `restock_promo_harian` (15) berapa pun stoknya.
+  Sekali tiap hari game, barang yang promonya 15% ke atas ditambah `restock_promo_harian` (15) asal stoknya di bawah `restock_promo_maks` (40).
   Sesudah itu barang promo diisi lagi hanya kalau stoknya sampai batas.
   Mau yang hampir habis sekalian ikut supaya hemat ongkir: isi `restock_ikut`.
   Daftar belanja selalu digulung ke paling atas, sebelum mengisi keranjang dan sebelum checkout.
@@ -119,6 +119,7 @@ Paling gampang lewat panel. Untuk yang tidak ada di panel, buat `~/.warungbot/co
 | `restock_batas` | Belanja begitu ada barang yang stoknya tinggal segini atau kurang (5) |
 | `restock_ikut` | Barang lain ikut diisi kalau stoknya tinggal segini atau kurang. 0 = tidak ikut (0) |
 | `restock_promo_harian` | Tambahan untuk tiap barang promo 15% ke atas, sekali tiap hari game. 0 = mati (15) |
+| `restock_promo_maks` | Promo itu hanya dibeli kalau stoknya di bawah ini (40) |
 | `restock_jumlah`, `restock_diskon_kecil`, `restock_diskon_besar` | Stok yang dituju (15, promo 10%: 15, promo 15% ke atas: 20) |
 | `restock_maks_persen_uang` | Batas uang sekali belanja (90) |
 | `utang`, `minigame` | `false` untuk tidak menekan popup itu |
