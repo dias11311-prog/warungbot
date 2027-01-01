@@ -25,6 +25,7 @@ class Popup:
         self.pilih = {"Pesanan borongan": "borongan", "Kasih utang": "utang", "Main!": "minigame", "Saya akan lawan!": "lawan_preman", "Tagih penuh": "tagih_penuh", "Oke, aku cek": "harga", "Lanjut": None, "Buka Warung": "buka_warung", "Mantap!": None,
                       "Serahkan pesanan": None}
         self.dana_coba, self.dana_kapan = 0, -1e9
+        self.tagih_coba, self.tagih_kapan, self.tagih_lapor = 0, -1e9, False
 
     @staticmethod
     def cicil(a, x, y):
@@ -63,7 +64,57 @@ class Popup:
             m.hp.ketuk(*p)
         m.jam.sleep(0.7)
 
+    def tagihan(self, a):
+        """Titik tengah tombol kuning "Bayar Rp..." yang bersebelahan dengan tombol gelap ("Tidak ada uang"), atau None.
+
+        Dipakai debt collector motor, dan tagihan lain yang bentuknya sama. Tombol sebelahnya wajib ada supaya
+        halaman bayar belanjaan tidak ikut terjawab.
+        """
+        t = self.m.bawaan.judul_["bayar rp"][2]
+        for x0, y0, x1, y1 in self.m.bawaan.kotak_kuning(a):
+            if not (220 < x1 - x0 < 620 and 60 < y1 - y0 < 140):
+                continue
+            y = (y0 + y1) // 2
+            for s in (a[y0 + 14:y1 - 14, x1 + 50:x1 + 220], a[y0 + 14:y1 - 14, max(0, x0 - 220):max(0, x0 - 50)]):
+                beda = np.abs(s.astype(np.int16) - (42, 56, 77)).max(2) < 14
+                if beda.size and beda.mean() > 0.4:
+                    break
+            else:
+                continue
+            # Nominalnya beda-beda panjang, jadi "Bayar Rp" dicari di separuh kiri tombol.
+            if cari_teks(abu(a[y - 30:y + 30, x0:min(x1, x0 + t.shape[1] + 110)]), t) > 0.75:
+                return (x0 + x1) // 2, y
+        return None
+
+    def bayar(self, x, y):
+        """Langsung dibayar. Dua kali ditekan masih ada (uang kurang): pemain yang memutuskan, motornya taruhannya."""
+        m, kini = self.m, self.m.jam.time()
+        if kini - self.tagih_kapan > 30:
+            self.tagih_coba, self.tagih_lapor = 0, False
+        self.tagih_kapan = kini
+        if self.tagih_coba >= 2:
+            m.status = "tagihan belum bisa dibayar, kamu yang pilih"
+            if not self.tagih_lapor:
+                self.tagih_lapor = True
+                m.catat("tagihan sudah ditekan bayar dua kali tapi belum hilang, mungkin uangnya kurang. Pilih sendiri di HP", True)
+            m.jam.sleep(0.5)
+            return
+        self.tagih_coba += 1
+        m.catat("ada tagihan, dibayar sekarang", True)
+        m.hp.ketuk(x, y)
+        m.jam.sleep(1.5)
+        b = m._frame()
+        ya = m.bawaan.tombol(b, ["Ya, bayar"]) if b is not None else None
+        if ya:
+            m.hp.ketuk(*ya["Ya, bayar"])
+            m.jam.sleep(0.7)
+
     def kenal(self, a):
+        p = self.tagihan(a)
+        if p:
+            self.diam, self.biarkan = not self.m.cfg["bayar_sewa"], False
+            self.hasil = ("tagihan", p)
+            return True
         t = self.m.bawaan.tombol(a, list(self.pilih))
         if self.m.bawaan.ada_judul(a, "pesanan borongan"):
             # Dua tombolnya sama-sama kuning: Tolak halus di kiri, Terima di kanan.
@@ -84,7 +135,7 @@ class Popup:
     def menunggu(self, a):
         """Popup yang harus dijawab sudah di depan: urusan lain (belanja, harga, buku) dihentikan dulu."""
         return bool(self.m.bawaan.tombol(a, ["Main!", "Kasih utang", "Tagih penuh", "Saya akan lawan!", "Oke, aku cek"])) \
-            or self.m.bawaan.ada_judul(a, "pesanan borongan")
+            or self.m.bawaan.ada_judul(a, "pesanan borongan") or self.tagihan(a) is not None
 
     def hasil_mancing(self, a):
         """Kartu hasil mancing: jangan dilanjutkan sendiri, pemain bisa memilih kali 2 lewat iklan."""
@@ -100,6 +151,8 @@ class Popup:
             self.m.jam.sleep(0.4)
             return
         nama, (x, y) = self.hasil
+        if nama == "tagihan":
+            return self.bayar(x, y)
         if self.biarkan:
             self.m.status = "hasil mancing: Lanjut atau kali 2, kamu yang pilih"
             self.m.jam.sleep(0.4)

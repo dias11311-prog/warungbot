@@ -13,7 +13,7 @@ FITUR = [
         ("harga", "Samakan harga jual", "Ikut harga pasaran"),
         ("borongan", "Terima borongan", "Langsung diterima"),
         ("promosi", "Promosi warung", "Tonton iklan kalau mati"),
-        ("bayar_sewa", "Bayar sewa kios", "Langsung dibayar"),
+        ("bayar_sewa", "Bayar sewa dan tagihan", "Kios, cicilan motor"),
         ("lawan_preman", "Lawan preman", "Terima lalu mainkan"),
         ("utang", "Kasih utang", "Mati: kamu yang pilih"),
         ("utang_dana", "Utang lewat DANA", "Cicil 0% dulu, lalu buku utang"),

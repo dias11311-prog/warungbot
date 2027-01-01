@@ -3,6 +3,8 @@
     python buat_template.py nunito-700.ttf nunito-800.ttf
 """
 import os, sys
+from itertools import combinations
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -66,11 +68,11 @@ for berkas in sys.argv[1:]:
                 for rata in ("center", "left"):
                     simpan("nama", n, bit(gambar(d, f, rata), H * 2))
         kata = n.split(" ")
-        if len(n) > 16:                     # kolom kertas yang sempit memotongnya jadi tiga baris
-            for i in range(1, len(kata) - 1):
-                for j in range(i + 1, len(kata)):
-                    t = "\n".join(" ".join(k) for k in (kata[:i], kata[i:j], kata[j:]))
-                    simpan("nama", n, bit(gambar(t, f, "left"), H * 3))
+        if len(n) > 16:                     # kolom kertas yang sempit memotongnya jadi tiga baris atau lebih
+            for j in range(3, len(kata) + 1):
+                for c in combinations(range(1, len(kata)), j - 1):
+                    t = "\n".join(" ".join(kata[p:q]) for p, q in zip((0, *c), (*c, len(kata))))
+                    simpan("nama", n, bit(gambar(t, f, "left"), H * j))
         if "800" in berkas:
             for u in SATU + (KECIL if n in PULSA else ()):
                 simpan("label", n, label(n, berkas, u))

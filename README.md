@@ -127,7 +127,7 @@ Paling gampang lewat panel. Untuk yang tidak ada di panel, buat `~/.warungbot/co
 | `adu_jeda` | Jeda antar ketukan di Adu Laris peringkat, 0.05 sampai 5 detik (bawaan 0.35) |
 | `borongan` | `false` untuk tidak menerima pesanan borongan sendiri |
 | `harga` | `false` supaya harga jual tidak diubah bot |
-| `bayar_sewa` | `false` supaya kamu sendiri yang memilih saat sewa ditagih |
+| `bayar_sewa` | `false` supaya kamu sendiri yang memilih saat sewa kios atau cicilan motor ditagih |
 | `melayani` | `false` supaya bot tidak melayani pembeli |
 | `game_mati` | Minigame yang tidak dimainkan bot, contoh `["angkut"]` |
 | `sampingan` | `false` untuk mematikan kerja sampingan |

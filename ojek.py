@@ -972,8 +972,10 @@ class Ojek(Lomba):
 
     @staticmethod
     def berjalan(a):
-        """Tombol jeda putih di kanan atas masih terang. Dipakai kalau tuas remnya sedang berubah bentuk."""
-        g = a[64:90, (2207, 2231)].min()
+        """Tombol jeda putih di kanan atas masih terang. Dipakai kalau tuas remnya sedang berubah bentuk,
+        atau tulisan REM-nya tertutup titik sentuh. Gambar aliran agak buram, jadi tepinya tidak dituntut putih."""
+        g = np.median(a[62:90, 2203:2212].min(2)), np.median(a[62:90, 2228:2236].min(2))
+        g = min(g)
         sela = a[64:90, 2217:2221].astype(int).mean((0, 1))
         return bool(g > 200 and sela.max() < 110 and sela[2] > sela[0])
 

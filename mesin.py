@@ -4,6 +4,7 @@ import json
 import os
 import re
 import time
+import traceback
 
 import numpy as np
 
@@ -63,6 +64,7 @@ class Mesin:
         self.iklan = Iklan(self)
         self.promosi = Promosi(self)
         self._modul_akhir = None
+        self._galat = 0                     # galat beruntun sejak nyala; None sesudah sekali berhasil
         self._cek_stok = 0.0
         self._kabur = None                  # sejak kapan pesanan yang sama tidak terbaca jelas
         self._diam = [None, 0.0, False]     # [keadaan, sejak, sudah dicatat]: untuk mencatat kenapa bot diam
@@ -562,6 +564,8 @@ class Mesin:
             return
         self._modul_akhir = None
         p = self.pembaca.pesanan(a)
+        if p is not None and not any(b["nama"] for b in p) and len(self.pembaca.rak(a)) < 3:
+            p = None                        # halaman masjid sore hari sewarna kertas, tapi tidak ada raknya
         if p is None:
             for modul in self.modul:
                 if modul.kenal(a):
@@ -649,10 +653,24 @@ class Mesin:
         """langkah() yang tidak bisa mematikan bot."""
         try:
             self.langkah()
-            self._pesan_error = None
+            self._pesan_error, self._galat = None, None
         except HPError as e:
             self.status = "gangguan: " + str(e)
             if str(e) != self._pesan_error:
                 self._pesan_error = str(e)
                 self.catat(self.status, True)
             self.jam.sleep(3)
+        except Exception as e:
+            # Satu layar yang bikin salah hitung tidak boleh menghentikan semuanya: catat tempatnya, lalu lanjut.
+            j = traceback.extract_tb(e.__traceback__)[-1]
+            pesan = f"{type(e).__name__}: {e} ({os.path.basename(j.filename)} baris {j.lineno})"
+            self._modul_akhir, self.status = None, "ada galat, dilanjutkan"
+            if pesan != self._pesan_error:
+                self._pesan_error = pesan
+                self.catat("galat, bot tetap jalan: " + pesan, True)
+            # Dari awal tidak pernah berhasil sekali pun: versinya memang rusak, biar aplikasinya mengembalikan yang lama.
+            if self._galat is not None:
+                self._galat += 1
+                if self._galat >= 20:
+                    raise
+            self.jam.sleep(1)
