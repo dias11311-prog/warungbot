@@ -50,6 +50,7 @@ ajaran dari Termux disalin sekali saat izin root pertama diberikan. Jangan jalan
   Tiap baris dicentang menurut letak bilah gulung, jadi tidak ada barang yang terlewat. Ketukannya langsung ke layar
   sentuh (sekitar 10 kali sedetik); kalau tidak sampai ke game, bot kembali ke cara biasa.
   Selama kurirnya di jalan bot tidak belanja lagi (paling lama `restock_tunggu_kurir` detik), supaya tidak bolak-balik cuma menambah satu-dua.
+  Roti dan Jamu kunyit asam tidak dijual di Belanja Online, jadi harus kamu isi sendiri; kalau menipis, bot menulisnya di Catatan.
   Tidak ada batas berapa kali restock sehari. Kalau gagal, dicoba lagi belasan detik kemudian, paling lama 90 detik (uang kurang: 3 menit).
   Tidak menunggu sepi: jam game berhenti selama HP terbuka, jadi belanja juga jalan selagi ada pembeli.
   Pesanan yang tertulis HABIS dilengkapi begitu kurir datang.

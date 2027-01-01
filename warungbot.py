@@ -246,7 +246,7 @@ def main():
     threading.Thread(target=panel.serve_forever, daemon=True).start()
     threading.Thread(target=mesin._buang_tangkapan, daemon=True).start()
     volume = hp.dengar_volume(mesin.ganti_jalan)
-    mesin.catat("VERSI 45: ojek jauh lebih jarang menabrak, semua baju laundry masuk sekali jalan, semen lebih cepat jatuh")
+    mesin.catat("VERSI 46: ojek setirnya halus dan lebih jarang kena lubang, harga pasaran jauh lebih cepat, QRIS lebih teliti, stok 1-2 pasti direstock")
     mesin.catat(f"WarungBot jalan. Panel: http://127.0.0.1:{cfg['port']}", True)
     if volume:
         mesin.catat(f"Volume {cfg['tombol_jeda'].title()} 2x cepat = jeda / lanjut")

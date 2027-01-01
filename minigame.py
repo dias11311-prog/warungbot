@@ -417,9 +417,9 @@ class Qris:
 
     def __init__(self, mesin):
         self.m = mesin
-        self.tolak = None                   # sejak kapan struknya tampak tidak sah
+        self.tolak = None                   # alasan menolak di gambar sebelumnya
         self.sebab = ""
-        self.yakin = False                  # struknya sudah sekali terbaca sah
+        self.geser, self.gagal, self.kilat = False, 0, False     # HP pembeli barusan digeser; berapa kali tidak mempan
         self.ragu = self.sudah = None       # sejak kapan struknya tidak yakin; kapan terakhir dijawab
 
     def kenal(self, a):
@@ -456,12 +456,17 @@ class Qris:
             return False
         w = round(a.shape[1] / a.shape[0] * 28)
         a, b = ubah_ukuran(a, 28, w), np.pad(ubah_ukuran(b, 28, w), ((2, 2), (4, 4)))
+        # Semua geseran (5 x 9) dihitung sekaligus; hasilnya sama dengan mirip() satu per satu.
+        jendela = np.lib.stride_tricks.sliding_window_view(b, (28, 18))
         for x in range(0, w - 17, 6):
-            p = a[:, x:x + 18]
-            nilai, dy, dx = max((mirip(p, b[dy:dy + 28, x + dx:x + dx + 18]), dy, dx) for dy in range(5) for dx in range(9))
-            if nilai < batas:
+            p, c = a[:, x:x + 18], jendela[:5, x:x + 9]
+            p0, c0 = (p - p.mean()).ravel(), c.reshape(45, -1)
+            ragam = np.einsum("ij,ij->i", c0, c0) - c0.mean(1) ** 2 * c0.shape[1]
+            semua = (c0 @ p0 / (np.sqrt((p0 @ p0) * np.maximum(ragam, 0)) + 1e-6)).reshape(5, 9)
+            dy, dx = np.unravel_index(int(semua.argmax()), semua.shape)
+            if semua[dy, dx] < batas:
                 return False
-            i = np.pad(np.pad(p - b[dy:dy + 28, x + dx:x + dx + 18], 3), ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+            i = np.pad(np.pad(p - c[dy, dx], 3), ((1, 0), (1, 0))).cumsum(0).cumsum(1)
             if np.abs(i[7:, 7:] - i[:-7, 7:] - i[7:, :-7] + i[:-7, :-7]).max() / 49 > sisa:
                 return False
         return True
@@ -491,9 +496,17 @@ class Qris:
         # Nama palsu bisa cuma beda satu huruf (UCENG jadi UCANG). Yang asli nilainya 0.95 ke atas, palsu 0.88 ke bawah.
         if not self.sama_persis(tinta(a[296:334, 1400:1760], 0), tinta(a[y + 222:y + 276, x0 + 14:x1 - 14], 0), 0.915, 0.21):
             return False
-        self.sebab = "tidak bertulisan Berhasil"
-        if cari_teks(abu(a[y - 66:y - 8, x0 + 100:x1]), b.judul_["qris berhasil"][2]) < 0.8:
-            return False                        # kepalanya hijau tapi tulisannya bukan "Pembayaran Berhasil"
+        # Struk palsu lain: tulisannya salah ketik ("Berhasll"), atau bulatannya kosong tanpa centang.
+        self.sebab = "tulisan Pembayaran Berhasil-nya beda"
+        kepala = a[y - 66:y - 6, x0 + 10:x1 - 10, 0].astype(np.float32)
+        kepala = np.clip((kepala - np.percentile(kepala, 20)) / 195, 0, 1)
+        if not self.sama_persis(kepala, b.judul_["qris judul"][2] / 255, 0.93, 0.18):
+            return False
+        self.sebab = "tidak ada tanda centang"
+        c = (x0 + x1) // 2
+        bulat = a[y - 200:y - 120, c - 34:c + 34].astype(np.int16)
+        if (bulat[..., 1] - bulat[..., 0] > 50).mean() < 0.12:
+            return False
         self.sebab = "bukan bukti hari ini"
         # Bukti hari ini selalu ditutup "WIB"; yang lama bertulisan "Kemarin 10.02".
         kaki = abu(a[y + 350:y + 420, x0:x1])
@@ -501,45 +514,79 @@ class Qris:
         return wib > 0.75 and lama < 0.7
 
     def kerja(self, a):
-        m, kini = self.m, self.m.jam.time()
+        m = self.m
         m.status = "cek QRIS"
+        self.kilat = self.gagal < 2 and m.hp.siap_jari() != "input"
+        aksi = -1e9                             # kapan terakhir menyentuh: gambar sebelum itu sudah basi
+        try:
+            while m.jalan and a is not None and self.kenal(a) and not m._dimatikan(self, a):
+                if m.hp.saat_gambar > aksi + 0.03 and self._urus(a):
+                    aksi = m.jam.time()
+                a = m._frame(kembar=True)
+        finally:
+            m.hp.layar_selesai()
+
+    def _urus(self, a):
+        """Satu gambar. True kalau layarnya disentuh."""
+        m, kini = self.m, self.m.jam.time()
         s = self.struk(a)
         if s:
-            if self.sudah is not None and kini - self.sudah < 1.2:
-                m.jam.sleep(0.05)           # jawabannya sedang diproses, struk yang sama masih terlihat
-                return
+            self.geser = False
+            if self.sudah is not None and kini - self.sudah < 0.7:
+                return False                    # jawabannya sedang diproses, struk yang sama masih terlihat
             sah = self.periksa(a, s)
             if sah is None:
                 self.ragu = self.ragu or kini
                 if kini - self.ragu < 1.5:
-                    m.jam.sleep(0.05)
-                    return
+                    return False
                 m.catat("struk QRIS tidak terbaca jelas, ditolak")
-            if not sah:                     # struk yang baru muncul masih bergerak: pastikan dulu
-                self.yakin = False
-                self.tolak = self.tolak or kini
-                if kini - self.tolak < 0.6:
-                    m.jam.sleep(0.05)
-                    return
-            elif not self.yakin:                # terima cuma kalau dua kali baca sama-sama sah
-                self.yakin, self.tolak = True, None
-                return
+            elif sah is False and s[3] != "gagal":
+                # Yang sah harus lolos semua pemeriksaan, jadi sekali cukup. Yang ditolak bisa karena gambarnya
+                # masih bergerak: harus dua gambar berturut-turut dengan alasan yang sama.
+                if self.tolak != self.sebab:
+                    self.tolak = self.sebab
+                    return False
             if sah is False:
                 m.catat("struk QRIS ditolak: " + self.sebab)
-            self.tolak, self.yakin = None, False
-            self.ragu, self.sudah = None, kini
-            m.hp.ketuk(*(self.TERIMA if sah else self.TOLAK))
-            m.jam.sleep(0.2)
-            return
+            self.tolak = self.ragu = None
+            self.sudah = kini
+            self._ketuk(*(self.TERIMA if sah else self.TOLAK))
+            return True
         self.ragu = self.tolak = None
-        self.yakin = False
         # HP pembeli: bidang gelap di kanan kode QR.
         r = a[380:1000:6, 1050:2200:6]
         gelap_ = r.max(2) < 75
         x, y = np.flatnonzero(gelap_.sum(0) > 35), np.flatnonzero(gelap_.sum(1) > 25)
         if 38 <= len(x) <= 75 and len(y) > 50:
             self.sudah = None
-            m.hp.seret(1050 + 3 * int(x[0] + x[-1]), 380 + 3 * int(y[0] + y[-1]), *self.QR, 250)
-            m.jam.sleep(0.3)
+            self._seret(1050 + 3 * int(x[0] + x[-1]), 380 + 3 * int(y[0] + y[-1]))
+            return True
+        return False
+
+    def _ketuk(self, x, y):
+        hp = self.m.hp
+        if not self.kilat:
+            hp.ketuk(x, y)
             return
-        m.jam.sleep(0.05)
+        hp.jari_turun(0, *hp._t(x, y))
+        self.m.jam.sleep(0.05)
+        hp.jari_naik(0)
+
+    def _seret(self, x, y):
+        """HP pembeli ke kode QR. Kalau HP-nya masih di tempat sesudah digeser langsung, berarti caranya tidak mempan."""
+        hp, jam = self.m.hp, self.m.jam
+        self.gagal += self.geser and self.kilat
+        self.kilat &= self.gagal < 2
+        self.geser = True
+        if not self.kilat:
+            hp.seret(x, y, *self.QR, 250)
+            return
+        (x, y), (x2, y2) = hp._t(x, y), hp._t(*self.QR)
+        hp.jari_turun(0, x, y)
+        try:
+            jam.sleep(0.04)
+            for k in (0.1, 0.35, 0.65, 0.9, 1, 1):
+                hp.jari_geser(0, x + (x2 - x) * k, y + (y2 - y) * k)
+                jam.sleep(0.016)
+        finally:
+            hp.jari_naik(0)

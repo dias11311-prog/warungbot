@@ -58,30 +58,47 @@ def mirip(a, b):
 
 
 def potongan(m):
-    """Komponen tersambung (8 arah), urut dari kiri. Mengembalikan (x, y, masker)."""
-    m = m.copy()
-    hasil = []
+    """Komponen tersambung (8 arah), urut dari kiri. Mengembalikan (x, y, masker).
+
+    Dikerjakan per deretan piksel, bukan per piksel: di HP ini bagian yang paling sering dipakai untuk membaca tulisan.
+    """
     t, l = m.shape
-    for x0 in range(l):
-        for y0 in np.where(m[:, x0])[0]:
-            if not m[y0, x0]:
-                continue
-            tumpuk, titik = [(int(y0), x0)], []
-            m[y0, x0] = False
-            while tumpuk:
-                y, x = tumpuk.pop()
-                titik.append((y, x))
-                for j in range(max(0, y - 1), min(t, y + 2)):
-                    for i in range(max(0, x - 1), min(l, x + 2)):
-                        if m[j, i]:
-                            m[j, i] = False
-                            tumpuk.append((j, i))
-            p = np.array(titik)
-            y1, x1 = p.min(0)
-            k = np.zeros(p.max(0) - (y1, x1) + 1, bool)
-            k[p[:, 0] - y1, p[:, 1] - x1] = True
-            hasil.append((int(x1), int(y1), k))
-    return sorted(hasil, key=lambda h: h[0])
+    tepi = np.zeros((t, l + 2), np.int8)
+    tepi[:, 1:-1] = m
+    tepi = np.diff(tepi, axis=1)
+    ys, awal = np.nonzero(tepi == 1)
+    akhir = np.nonzero(tepi == -1)[1]
+    ys, awal, akhir = ys.tolist(), awal.tolist(), akhir.tolist()
+    induk = list(range(len(ys)))
+
+    def akar(i):
+        while induk[i] != i:
+            induk[i] = induk[induk[i]]
+            i = induk[i]
+        return i
+
+    atas = 0                                # deretan di baris sebelumnya yang masih mungkin bersentuhan
+    for i, y in enumerate(ys):
+        while atas < i and (ys[atas] < y - 1 or ys[atas] == y - 1 and akhir[atas] < awal[i]):
+            atas += 1
+        k = atas
+        while k < i and ys[k] == y - 1 and awal[k] <= akhir[i]:
+            a, b = akar(k), akar(i)
+            if a != b:
+                induk[max(a, b)] = min(a, b)
+            k += 1
+    kelompok = {}
+    for i in range(len(ys)):
+        kelompok.setdefault(akar(i), []).append(i)
+    hasil = []
+    for d in kelompok.values():
+        x0, x1, y0 = min(awal[i] for i in d), max(akhir[i] for i in d), ys[d[0]]
+        k = np.zeros((ys[d[-1]] - y0 + 1, x1 - x0), bool)
+        for i in d:
+            k[ys[i] - y0, awal[i] - x0:akhir[i] - x0] = True
+        hasil.append((x0, next(ys[i] for i in d if awal[i] == x0), y0, k))
+    hasil.sort(key=lambda h: h[:2])
+    return [(x, y, k) for x, _, y, k in hasil]
 
 
 class Pembaca:
