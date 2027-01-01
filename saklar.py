@@ -46,6 +46,7 @@ PERINGKAT = ("adu_peringkat", "Adu Laris (peringkat)", "Akunmu bisa berisiko")
 ANGKA = [
     ("jeda_ketuk", "Jeda klik melayani warga", "detik", 0.05, 3),
     ("restock_batas", "Belanja kalau stok tinggal", "barang", 1, 900),
+    ("restock_ikut", "Barang lain ikut diisi kalau stoknya tinggal", "barang, 0 = tidak ikut", 0, 900),
     ("restock_jumlah", "Stok yang dituju", "barang", 5, 999),
     ("restock_diskon_kecil", "Saat promo 10%", "barang", 5, 999),
     ("restock_diskon_besar", "Saat promo 15% ke atas", "barang", 5, 999),

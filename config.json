@@ -42,6 +42,7 @@
   "promosi": true,
   "restock": true,
   "restock_batas": 5,
+  "restock_ikut": 0,
   "restock_minimal": 10,
   "restock_jumlah": 15,
   "restock_diskon_kecil": 15,
