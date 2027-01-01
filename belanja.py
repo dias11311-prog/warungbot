@@ -18,6 +18,7 @@ TIAP = 5                         # tombol +5
 KURANG, TAMBAH, TAMBAH5 = 36, 216, 277   # jarak tombol dari tepi kiri kartu
 # Daftar barang, piksel layar 2400x1080: tombol baris pertama, jarak antarbaris, bilah gulung saat paling atas.
 BARIS0, JARAK, BILAH0 = 440, 265.6, 271
+BILAH1 = 783                     # ujung bawah bilah gulung waktu daftarnya sudah mentok
 SEKALI = 270                     # paling jauh sekali geser di toko: satu baris
 SEKALI_HARGA = 360               # di Harga Jual: setengah layar
 
@@ -454,7 +455,7 @@ class Belanja:
             k["mau"] = k["qty"] + k["beli"]
         for _ in range(5):
             # Dua kali diketuk angkanya tetap: jangan diteruskan, bisa jadi cuma angkanya yang salah baca.
-            beda = [k for k in kartu if k["qty"] != k["mau"] and k.get("diam", 0) < 2]
+            beda = [k for k in kartu if k["qty"] != k["mau"] and k.get("diam", 0) < 2 and "buta" not in k]
             if not beda or not m.jalan:
                 break
             lama, titik = [k["qty"] for k in beda], []
@@ -468,7 +469,7 @@ class Belanja:
             for k, q in zip(beda, lama):
                 k["diam"] = k.get("diam", 0) + 1 if k["qty"] == q else 0
             self.ragu |= not jelas
-            if self.kilat and any(k["qty"] != k["mau"] for k in beda):
+            if self.kilat and any(k["qty"] != k["mau"] and "buta" not in k for k in beda):
                 if all(k["qty"] == q for k, q in zip(beda, lama)):
                     self.cara_biasa()
                     for k in beda:
@@ -484,26 +485,30 @@ class Belanja:
     def _tunggu_qty(self, kartu, lama):
         """Isi "qty" begitu sampai ke yang dimau, atau sesudah angkanya lama tidak berubah. True kalau terbaca semua.
 
-        Layar bisa telat: mengoreksi selagi angkanya masih naik berarti menambah dobel.
+        Layar bisa telat: mengoreksi selagi angkanya masih naik berarti menambah dobel. Begitu juga kalau angkanya tidak
+        terbaca, jadi kartu itu ditandai "buta" dan tidak diketuk lagi: kurang beberapa lebih murah daripada dobel.
         """
         m = self.m
         mulai = berubah = m.jam.time()
-        akhir = None
+        akhir, pernah = None, [(None, 0.0)] * len(kartu)     # angka terakhir yang terbaca, dan kapan
         while m.jalan and m.jam.time() - mulai < 4:
             m.jam.sleep(0.05)
             a = m._frame()
             kini = [self._qty(a, k) if a is not None else None for k in kartu]
-            if all(q == k["mau"] for q, k in zip(kini, kartu)):
-                break
             t = m.jam.time()
+            pernah = [(q, t) if q is not None else lalu for q, lalu in zip(kini, pernah)]
+            if all(q == k["mau"] for (q, _), k in zip(pernah, kartu)):
+                break
             if kini != akhir:
                 akhir, berubah = kini, t
             elif t - berubah > (0.7 if kini != lama else 1.2):
                 break
-        for k, q in zip(kartu, kini):
-            if q is not None:
+        for k, (q, t) in zip(kartu, pernah):
+            if q is not None and (q == k["mau"] or m.jam.time() - t < 1):
                 k["qty"] = q
-        return None not in kini
+            else:
+                k["buta"] = True
+        return not any("buta" in k for k in kartu)
 
     def _semua_ketemu(self):
         """Semua angka stok yang tadi menipis di rak sudah terlihat di toko."""
@@ -522,6 +527,7 @@ class Belanja:
         if self.promo:                                  # promo dilihat sampai stok yang lebih banyak
             batas = max(batas, self.m.cfg["restock_promo_maks"] - 1)
         beres, kartu_beres, coba, ulang, geser, macet, lewat = set(), set(), {}, {}, 0.0, 0, set()
+        mentok = False
         for _ in range(60):
             if not self.m.jalan or a is None:
                 self.ragu = True
@@ -582,13 +588,21 @@ class Belanja:
                 lewat.add(cari)
                 continue
             dy = max(-SEKALI, min(SEKALI, dy))
+            # Bilahnya sudah di ujung: dipastikan dengan satu geseran saja. Gambarnya tidak bisa dijadikan patokan,
+            # karena animasi atau gambar melayang di atas daftar membuatnya terlihat masih bergerak.
+            ujung = bool(t) and sum(t) >= BILAH1 - 4
+            if dy > 0 and ujung and mentok:
+                break
             self._seret(dy)
+            mentok = dy > 0 and ujung
             b = self._diam()
             if b is None:
                 self.ragu = True
                 break
+            baru = self.bilah(b)
             r = lambda f: f[330:830:9, 420:1980:9].astype(np.int16)
-            macet = macet + 1 if np.abs(r(b) - r(a)).mean() < 2 else 0
+            diam = abs(baru[0] - t[0]) <= 1 if t and baru else np.abs(r(b) - r(a)).mean() < 2
+            macet = macet + 1 if diam else 0
             if macet >= 2:
                 break                                   # sudah mentok
             if not t and not macet:
@@ -1071,14 +1085,17 @@ class Harga:
         """Gulung sampai barang yang tadi terpotong di bawah jadi yang paling atas. None: sudah mentok."""
         kotak = self._kotak(a)
         batas = next((y0 for y0, y1 in kotak if y1 > 934), None)
+        ujung, self.ujung = self.ujung, False
         if batas is None:                   # tepat di sela dua barang: yang berikutnya mulai di bawah barang terakhir
             batas = kotak[-1][1] + 20 if kotak else 850
-        for dy in (max(60, min(SEKALI_HARGA, batas - 250)), 180):
+        jauh = max(60, min(SEKALI_HARGA, batas - 250))
+        for dy in (180,) if ujung else (jauh, 180):     # yang tadi sudah tertahan di ujung: cukup dipastikan sekali
             b, s = self._gulung(a, dy)
             if b is None:
                 return None
             if s is None or s > 3:
                 self.pernah = True
+                self.ujung = s is not None and s < dy - 30
                 break
         else:
             if self.m.belanja.kilat and not self.pernah:
@@ -1137,7 +1154,7 @@ class Harga:
         for kali in range(2):
             a = m._frame() if kali else self._diam()
             a = self._ke_atas(a) if a is not None and self._di_harga(a) else None
-            self.kabur = 0
+            self.kabur, self.ujung = 0, False
             for _ in range(25):
                 if a is None or not m.jalan or m.jam.time() > batas:
                     break

@@ -39,7 +39,7 @@ TELAT = 250                                 # ongkos mengerem waktu waktunya sud
 Q_KM = 34                                   # jarak q dalam satu kilometer di layar
 TIP = 1.7, 210                              # tulisan "+Rp500 tip": terlihat selama ini (detik), sejauh ini dari tengahnya (piksel)
 KOIN, LAYANG = 2.05, 0.78                   # koin terambil di jarak 2,05; melayang, jadi jarak aslinya 0,78 x yang terlihat
-UNTUNG = 14                                 # nilai satu koin, bandingkan dengan BERAT
+UNTUNG = 50                                 # nilai satu koin, bandingkan dengan BERAT
 SOROT = np.array((0.675, 0.6, 0.43), np.float32)    # arah warna sorot lampu jalan di aspal malam
 GAGANG, JAUH, REM = (289, 909), 105, (2130, 945)
 SEPAKAT = 9.0                               # beda warna yang masih dihitung sama waktu memilih warna aspal
@@ -725,10 +725,12 @@ class Letak:
                 self.k[i] = self.k[i] - np.outer(g, self.k[i, 0])
 
 
-DETIK = 4.0                                 # sejauh ini rencananya ke depan
-ONGKOS_REM = 2.0, 8.0                       # sekali injak, dan tiap detik diinjak
+DETIK = 5.0                                 # sejauh ini rencananya ke depan
+ONGKOS_REM = 12.0, 15.0                     # sekali injak, dan tiap detik diinjak
+# Mulai menginjak harus jelas untungnya (lubang 180, menabrak 1000), dan yang sudah diinjak tidak langsung dilepas. Tanpa ini
+# rencananya plin-plan antara rem sekarang atau nanti, dan remnya kedip-kedip 20 kali lebih tiap perjalanan.
+INJAK, LEPAS = 150.0, 10.0
 LAWAN, LAWAN_MULAI = 4.0, 0.7                # ongkos tiap detik di lajur kanan, sejauh yang belum kelihatan
-NGEBUT = 8.0                                # ongkos tiap detik melaju penuh selagi waktunya longgar dan jalannya ramai
 SEBELAH = 0.5                               # ongkos berdampingan dengan kendaraan searah, tiap langkah
 TERJEPIT = 4.0                              # tambahan ongkos di lajur kanan selagi lajur tengahnya terisi, tiap langkah
 TEKAN, SETIA, GESER = 5.0, 2.0, 0.05         # ongkos mulai memencet joystick, tambahannya kalau berbalik arah, dan tiap langkah menyamping
@@ -768,11 +770,9 @@ def rencana(p, jalur, awal, rem=False, boleh_rem=True, arah=0, longgar=0.0):
 
     Dicari bersamaan: ke mana menyamping dan kapan mengerem.
     arah: belokan yang sedang dijalankan (-1, 0, 1). Berbalik arah ada ongkosnya, supaya tidak bolak-balik karena derau.
-    longgar: sisa waktu yang tidak terpakai, bagian dari waktu yang masih dibutuhkan. Makin longgar makin murah mengerem.
+    longgar: sisa waktu yang tidak terpakai, bagian dari waktu yang masih dibutuhkan. Kalau mepet, mengerem lebih mahal.
     """
     n = int(DETIK / LANGKAH)
-    ramai = sum(1.8 < o["q"] < 7 for o in jalur.benda if o["n"] > 1)
-    ngebut = NGEBUT * min(1.0, max(0.0, (longgar - 0.08) / 0.2)) * min(2, ramai)        # waktunya sisa: lebih baik pelan di jalan ramai
     t = awal + np.arange(n + 1) * LANGKAH
     D, V = _tempuh(jalur, rem, awal, n)
     i0 = int(np.abs(LETAK - p).argmin())
@@ -782,8 +782,6 @@ def rencana(p, jalur, awal, rem=False, boleh_rem=True, arah=0, longgar=0.0):
     rugi += 0.001 * np.abs(letak)
     rugi += (LAWAN * LANGKAH * ((t > LAWAN_MULAI)[:, None] & (letak > 0.3)))[None]      # lajur kanan: lawan arah bisa muncul kapan saja
     rugi += TENGAH * LANGKAH * np.abs(letak[:, None] - np.array(LAJUR)).min(1)
-    if ngebut:
-        rugi += (ngebut * LANGKAH * V / jalur.penuh)[..., None]
     pasti = np.linspace(1, 0.7, n + 1)      # yang jauh waktunya belum tentu
     for o in jalur.benda:
         if o["n"] < 2 and o["q"] > 3.4 and o["jenis"] == "rintangan" and o["q"] > 7:
@@ -839,8 +837,10 @@ def rencana(p, jalur, awal, rem=False, boleh_rem=True, arah=0, longgar=0.0):
     lama = np.array([r[1] for r in REM_PILIHAN])
     if not boleh_rem:                       # waktunya hampir habis
         nilai[lama > 0] += TELAT                # tetap boleh, tapi cuma kalau tidak ada jalan lain selain menabrak
-    ongkos = float(np.interp(longgar, (0.0, 0.1, 0.3), (ONGKOS_REM[1] * 1.5, ONGKOS_REM[1], 1.0)))
-    akhir = nilai[:, i0] + np.where(lama > 0, ONGKOS_REM[0] + ongkos * lama, 0) - 1.0 * (rem & (np.array(REM_PILIHAN)[:, 0] == 0) & (lama > 0))
+    ongkos = float(np.interp(longgar, (0.0, 0.1), (ONGKOS_REM[1] * 1.5, ONGKOS_REM[1])))
+    akhir = nilai[:, i0] + np.where(lama > 0, ONGKOS_REM[0] + ongkos * lama, 0)
+    sekarang = (np.array(REM_PILIHAN)[:, 0] == 0) & (lama > 0)
+    akhir += np.where(sekarang, 0, LEPAS) if rem else np.where(sekarang, INJAK, 0)
     r = int(akhir.argmin())
     jalan, j, z, bahaya = [(float(t[0]), float(letak[i0]))], i0, ARAH.index(arah), None
     for i in range(n + 1):
