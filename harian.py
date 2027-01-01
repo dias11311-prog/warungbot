@@ -100,9 +100,9 @@ class Harian:
         return max(mirip(k[:, k.shape[1] - w - g:k.shape[1] - g], t) for g in (0, 1, 2)) > 0.75
 
     # ---------- hari ----------
-    def tanggal(self, a):
-        """Gambar tulisan "SENIN, 13 JAN" di pojok kiri atas."""
-        if self.m.modul[-1].baru:           # latarnya tembus pandang: bandingkan dengan sekitarnya
+    def tanggal(self, a, warung=False):
+        """Gambar tulisan "SENIN, 13 JAN" di pojok kiri atas. Di dalam warung letak dan hurufnya selalu yang lama."""
+        if self.m.modul[-1].baru and not warung:           # latarnya tembus pandang: bandingkan dengan sekitarnya
             g = a[84:120, 120:292].min(2).astype(np.float32)
             p = np.pad(np.pad(g, 6, mode="edge"), ((1, 0), (1, 0))).cumsum(0).cumsum(1)
             k = g - (p[13:, 13:] - p[:-13, 13:] - p[13:, :-13] + p[:-13, :-13]) / 169 > 22

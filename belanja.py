@@ -2,6 +2,7 @@
 
 Hanya memakai saldo di dalam game (neobank). Koordinat dalam skala 2000x900.
 """
+import os
 import re
 from collections import Counter
 
@@ -26,21 +27,23 @@ def batas_isi(cfg):
     return min(max(cfg["restock_batas"], cfg["restock_ikut"]), cfg["restock_jumlah"] - 1)
 
 
-def rencana(kartu, anggaran, cfg):
+def rencana(kartu, anggaran, cfg, promo=0):
     """Isi "beli" tiap kartu: kekurangannya saja supaya TOTAL stok jadi `restock_jumlah` (diskon lebih banyak).
 
     Hanya yang stoknya sudah sampai batas. Yang masih banyak dibiarkan, supaya uangnya tidak habis sekali belanja.
+    promo: belanja promo harian, yang diskonnya 15% ke atas ditambah segini berapa pun stoknya.
     """
     pilih, batas_stok = [], batas_isi(cfg)
     for k in kartu:
         k["beli"] = k["target"] = 0
-        if k["stok"] > batas_stok:
+        borong = k["stok"] + promo if promo and k["diskon"] >= 15 else 0
+        if k["stok"] > batas_stok and not borong:
             continue
         n = cfg["restock_jumlah"]
         if k["diskon"]:
             # Promo cuma boleh menambah: target biasa yang sudah dinaikkan pemain jangan malah turun.
             n = max(n, cfg["restock_diskon_besar"] if k["diskon"] >= 15 else cfg["restock_diskon_kecil"])
-        k["target"] = min(n, k["maks"])
+        k["target"] = min(borong if k["stok"] > batas_stok else max(n, borong), k["maks"])
         if k["stok"] + k["qty"] < k["target"]:
             pilih.append(k)
     pilih.sort(key=lambda k: k["stok"])
@@ -66,7 +69,18 @@ class Belanja:
         self.kirim = self.kotak = 0.0   # kapan pesanan dibayar; kapan kotak "Menunggu barang dikirim kurir" terakhir terlihat
         self.kilat, self.mogok, self.tempo, self.buram = None, 0, 0.05, 0      # sentuhan langsung; lama satu ketukan
         self.dilihat = []               # (stok, sedang dikirim) tiap barang di toko
-        self.incar, self.tak_dijual = {}, {}            # rak yang tadi menipis; yang ternyata tidak ada di toko
+        self.incar, self.tak_dijual = {}, {}            # rak yang tadi menipis; yang sudah diurus dan belum bertambah
+        self.calon, self.naik, self.kosong = {}, {}, {}  # sejak kapan menipis; kali terlihat bertambah; kali tidak bisa dibeli
+        self.dibeli = []                # stok barang yang masuk keranjang
+        self.promo = False              # belanja kali ini sekalian memborong promo harian
+        self.promo_jenis = self.promo_gagal = self.ganti_hari = 0
+        self.promo_hari, self.promo_kini, self.promo_jam, self.promo_kapan = None, None, 0, -1e9
+        self.berkas = os.path.join(getattr(mesin, "folder", ""), "promo.npz")
+        try:
+            with np.load(self.berkas) as d:
+                self.promo_hari, self.promo_jam, self.promo_kapan = d["hari"], int(d["jam"]), float(d["kapan"])
+        except (OSError, ValueError, KeyError):
+            pass
         self.tunda_buka = 0.0           # jangan tekan "Buka Warung" sebelum waktu ini
 
     # ---------- baca ----------
@@ -246,7 +260,40 @@ class Belanja:
         if not self.m.cfg["restock"] or self.m.jam.time() < self.lagi:
             return False
         # Yang menipis selagi kurir di jalan diisi bareng sesudah kurirnya sampai: sekali ongkir.
-        return not self.menunggu_kurir(a) and bool(self.perlu_dibeli(a))
+        self.promo = self._perlu_promo(a)
+        return not self.menunggu_kurir(a) and bool(self.perlu_dibeli(a) or self.promo)
+
+    def _perlu_promo(self, a):
+        """Promo 15% ke atas dibeli sekali tiap hari game. True kalau hari ini belum.
+
+        Salah mengira hari berganti berarti belanja dobel, jadi tanggalnya harus tiga kali terbaca beda, dan jamnya
+        sudah mundur (pagi lagi) atau belanja promonya memang sudah lama lewat.
+        """
+        if not self.m.cfg["restock_promo_harian"]:
+            return False
+        h = self.m.harian
+        jam, k = h.jam(a), h.tanggal(a, True)
+        if jam is None or k is None:
+            return False
+        if self.promo_hari is not None and h._tanggal_sama(self.promo_hari, k):
+            self.ganti_hari = 0
+            return False
+        if self.promo_hari is not None and jam >= self.promo_jam and self.m.jam.time() - self.promo_kapan < 600:
+            return False
+        self.ganti_hari += 1
+        self.promo_kini = k, jam
+        return self.ganti_hari >= 3
+
+    def _promo_beres(self):
+        """Promo hari ini sudah diurus. Diingat di berkas, supaya bot yang dinyalakan ulang tidak membeli lagi."""
+        (self.promo_hari, self.promo_jam), self.promo_kapan = self.promo_kini, self.m.jam.time()
+        self.promo, self.promo_gagal, self.ganti_hari = False, 0, 0
+        try:
+            with open(self.berkas + ".baru", "wb") as f:
+                np.savez_compressed(f, hari=self.promo_hari, jam=self.promo_jam, kapan=self.promo_kapan)
+            os.replace(self.berkas + ".baru", self.berkas)
+        except OSError:
+            pass
 
     def perlu_dibeli(self, a):
         """Yang menipis dan memang dijual di Belanja Online. Roti dan jamu, misalnya, tidak ada di sana:
@@ -254,11 +301,33 @@ class Belanja:
         kini, tipis = self.m.jam.time(), self.menipis(a)
         sisa = {t: self.sisa(a, *t) for t in tipis}
         for t, (n, sampai) in list(self.tak_dijual.items()):
-            # Stoknya bertambah (ada yang mengisi), atau sudah lama: dicoba lagi.
-            if kini > sampai or sisa.get(t) is not None and n is not None and sisa[t] > n:
-                del self.tak_dijual[t]
-        self.incar = {t: n for t, n in sisa.items() if t not in self.tak_dijual}
+            # Stoknya bertambah (kurir datang, ada yang mengisi), atau sudah lama: boleh dicoba lagi.
+            # Bertambahnya harus terlihat dua kali: angka di rak sesekali salah baca ("11" jadi "41").
+            k = sisa[t] if t in sisa else self.sisa(a, *t)
+            self.naik[t] = self.naik.get(t, 0) + 1 if k is not None and n is not None and k > n else 0
+            if kini > sampai or self.naik[t] >= 2:
+                del self.tak_dijual[t], self.naik[t]
+        # Yang menipis juga harus terlihat dua kali, berselang sedikitnya dua detik.
+        self.calon = {t: self.calon.get(t, kini) for t in tipis}
+        self.incar = {t: n for t, n in sisa.items() if t not in self.tak_dijual and kini - self.calon[t] >= 2}
         return list(self.incar)
+
+    def _ingat_hasil(self):
+        """Sesudah toko selesai dilihat: barang yang tadi menipis tidak membuka HP lagi sampai stoknya bertambah.
+
+        Yang dibeli tinggal menunggu kurir. Yang ternyata tidak bisa dibeli dicek lagi makin lama makin jarang.
+        """
+        kini, dibeli = self.m.jam.time(), Counter(self.dibeli)
+        for t, n in self.incar.items():
+            if n is not None and dibeli[n]:
+                dibeli[n] -= 1
+                self.kosong.pop(t, None)
+                lama = 300
+            else:
+                self.kosong[t] = self.kosong.get(t, 0) + 1
+                lama = min(1800, 300 * 2 ** (self.kosong[t] - 1))
+            if self.tak_dijual.get(t, (0, 0))[1] < kini + lama:
+                self.tak_dijual[t] = (n, kini + lama)
 
     def _tandai_tak_dijual(self):
         """Barang rak yang menipis tapi stoknya tidak ada di daftar toko. Jam game berhenti selama HP terbuka,
@@ -380,7 +449,7 @@ class Belanja:
     def _isi_halaman(self, a, kartu, anggaran):
         """Lengkapi kartu-kartu ini. (jumlah yang ditambah, sisa anggaran)"""
         m, awal = self.m, [k["qty"] for k in kartu]
-        rencana(kartu, anggaran, m.cfg)
+        rencana(kartu, anggaran, m.cfg, m.cfg["restock_promo_harian"] if self.promo else 0)
         for k in kartu:
             k["mau"] = k["qty"] + k["beli"]
         for _ in range(5):
@@ -407,6 +476,8 @@ class Belanja:
                 else:
                     self.tempo = min(0.12, self.tempo * 1.4)     # ada yang hilang: sedikit lebih pelan
         self.kurang |= any(k["stok"] + k["qty"] < k["target"] for k in kartu)
+        self.promo_jenis += self.promo and sum(k["diskon"] >= 15 and k["qty"] > q for k, q in zip(kartu, awal))
+        self.dibeli += [k["asli"] for k, q in zip(kartu, awal) if k["qty"] > q]
         tambah = [k["qty"] - q for k, q in zip(kartu, awal)]
         return sum(tambah), anggaran - sum(n * k["harga"] for n, k in zip(tambah, kartu))
 
@@ -444,7 +515,8 @@ class Belanja:
         Letak tiap kartu dihitung dari bilah gulung. Yang dicentang kartunya, bukan barisnya, supaya kartu yang
         tertutup sesaat masih diisi waktu terlihat lagi.
         """
-        total, self.diketuk, self.dilihat = 0, 0, []
+        total, self.diketuk, self.dilihat, self.dibeli = 0, 0, [], []
+        self.promo_jenis = 0
         self.kurang = self.ragu = False
         batas = batas_isi(self.m.cfg)
         beres, kartu_beres, coba, ulang, geser, macet, lewat = set(), set(), {}, {}, 0.0, 0, set()
@@ -485,7 +557,8 @@ class Belanja:
                 beres |= baris
                 # Daftar urut dari stok paling sedikit: berhenti begitu satu halaman di atas batas semua, asal
                 # yang menipis di rak sudah ketemu semua.
-                if kartu and not buram and min(k["asli"] for k in kartu) > batas and self._semua_ketemu():
+                # Promo bisa ada di barang yang stoknya banyak, jadi belanja promo melihat sampai bawah.
+                if kartu and not buram and not self.promo and min(k["asli"] for k in kartu) > batas and self._semua_ketemu():
                     break
             # Kartu sebaris ada empat. Kurang dari itu: ujung daftar, atau ada yang tertutup sesaat. Dilihat lagi dulu.
             bolong = [b for b in {nomor(q[1]) for q in tombol} if sum(c[0] == b for c in kartu_beres) < 4]
@@ -550,14 +623,20 @@ class Belanja:
         m.status = "restock"
         berhasil, mulai, self.terbuka, self.miskin = False, m.jam.time(), False, False
         if dialog:
-            self.incar = {}             # raknya tertutup popup, jadi yang menipis tidak diketahui
+            self.incar, self.promo = {}, False      # raknya tertutup popup, jadi yang menipis tidak diketahui
         try:
             berhasil = self._belanja(dialog)
         finally:
             kini = m.jam.time()
             # Gagal biasanya karena popup atau layar telat: segera dicoba lagi. Stok habis lebih mahal daripada mencoba.
             self.gagal = 0 if berhasil else self.gagal + 1
-            self.lagi = kini + (3 if berhasil == "tidak perlu" else 30 if berhasil else 180 if self.miskin else min(90, 8 * 2 ** min(self.gagal, 5)))
+            self.lagi = kini + (3 if berhasil == "tidak perlu" else 30 if berhasil else 600 if self.miskin else min(300, 8 * 2 ** min(self.gagal, 6)))
+            if berhasil:
+                self._ingat_hasil()
+            if self.promo:
+                self.promo_gagal += not berhasil
+                if berhasil or self.miskin or self.promo_gagal >= 3:
+                    self._promo_beres()
             if berhasil == "dibayar":
                 self.kirim = kini
             self._tutup()
@@ -602,7 +681,11 @@ class Belanja:
         if p is None:
             m.catat("tombol STOK tidak ketemu, restock dilewati", True)
             return False
-        m.catat("stok menipis, buka belanja")
+        nama = {tuple(t): n for n, t in m.peta.items()}
+        isi = ", ".join(f"{nama.get(t, 'barang rak')} {'?' if n is None else n}" for t, n in list(self.incar.items())[:5])
+        if len(self.incar) > 5:
+            isi += f", dan {len(self.incar) - 5} lagi"
+        m.catat("stok menipis, buka belanja" + (f": {isi}" if isi else "") if isi or not self.promo else "cek promo hari ini di Belanja Online")
         m.hp.ketuk(*p)
         siap = lambda a: b.ada_judul(a, "belanja") or b.tombol(a, ["Belanja lewat HP"]) or b.belanja_hijau(a)
         a = self._tunggu(siap, 4)
@@ -655,11 +738,11 @@ class Belanja:
         for _ in range(3):                              # belanja berikutnya mulai dari atas lagi
             self._seret(-600, True)
         if not jumlah and not self.kurang:
-            if any(kirim for _, kirim in self.dilihat):
+            if self.promo:
+                m.catat("hari ini tidak ada promo 15% ke atas yang bisa dibeli")
+            if self.incar and any(kirim for _, kirim in self.dilihat):
                 m.catat("belum perlu belanja: yang menipis sudah dikirim")
                 return "dibayar"
-            for t in [t for t, n in self.incar.items() if n is None]:
-                self.tak_dijual[t] = (None, m.jam.time() + 300)     # lingkarannya merah tapi stoknya masih di atas batas
             return "tidak perlu" if self._tandai_tak_dijual() else True
         if not jumlah:
             self.miskin = True
@@ -696,7 +779,7 @@ class Belanja:
             else:
                 m.catat("tombol Ya, bayar tidak mau ditekan, restock belum jadi", True)
                 return False
-        m.catat(f"restock {jumlah} barang, Rp{total}", True)
+        m.catat(f"restock {jumlah} barang, Rp{total}" + (f", {self.promo_jenis} jenis promo 15% ke atas" if self.promo else ""), True)
         self._tandai_tak_dijual()
         return "dibayar"
 
